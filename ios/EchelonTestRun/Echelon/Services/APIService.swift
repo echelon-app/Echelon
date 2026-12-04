@@ -136,11 +136,6 @@ public final class APIService {
                 .union(MatchStore.shared.passedOpportunityIds)
             let unswiped = fetchedCards.filter { !swipedIds.contains($0.id) }
             
-            // If backend returned empty cards or failed (e.g. brand new account, offline backend),
-            // fallback to our robust curated opportunity catalog!
-            if unswiped.isEmpty {
-                return [] // Removed mock fallback per requirements
-            }
             return Array(unswiped.prefix(limit))
         }
         

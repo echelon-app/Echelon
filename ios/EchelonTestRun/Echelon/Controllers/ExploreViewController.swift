@@ -230,13 +230,7 @@ class ExploreViewController: UIViewController, OpportunityCardDelegate {
                 await MainActor.run {
                     self.isLoadingBatch = false
                     self.loadingIndicator.stopAnimating()
-                    let cards = Array(batch.opportunities.prefix(self.batchSize))
-                    if cards.isEmpty {
-                        self.batchOpportunities = MatchStore.shared.getFallbackBatch(limit: self.batchSize)
-                    } else {
-                        self.batchOpportunities = cards
-                    }
-                    self.renderCards()
+                    self.showBatch(batch.opportunities)
                 }
             } catch APIError.profileRequired {
                 // Profile not found on server — try self-healing: POST local profile then retry once
@@ -255,8 +249,7 @@ class ExploreViewController: UIViewController, OpportunityCardDelegate {
                         await MainActor.run {
                             self.isLoadingBatch = false
                             self.loadingIndicator.stopAnimating()
-                            self.batchOpportunities = Array(batch.opportunities.prefix(self.batchSize))
-                            self.renderCards()
+                            self.showBatch(batch.opportunities)
                         }
                     } catch {
                         await MainActor.run {
@@ -279,14 +272,26 @@ class ExploreViewController: UIViewController, OpportunityCardDelegate {
                 await MainActor.run {
                     self.isLoadingBatch = false
                     self.loadingIndicator.stopAnimating()
-                    let fallbackCards = MatchStore.shared.getFallbackBatch(limit: self.batchSize)
-                    self.batchOpportunities = fallbackCards
-                    self.renderCards()
+                    self.batchOpportunities = []
+                    self.showErrorState(message: "We couldn't load opportunities right now.")
                 }
             }
         }
     }
     
+    /// Shows a fetched batch, or the empty state when there's nothing new. Never substitutes sample cards.
+    private func showBatch(_ opportunities: [OpportunityCard]) {
+        let cards = Array(opportunities.prefix(batchSize))
+        batchOpportunities = cards
+        if cards.isEmpty {
+            cardViews.forEach { $0.removeFromSuperview() }
+            cardViews.removeAll()
+            showEmptyState()
+        } else {
+            renderCards()
+        }
+    }
+
     // MARK: - Card Stack Rendering
     private func renderCards() {
         cardViews.forEach { $0.removeFromSuperview() }
@@ -376,6 +381,22 @@ class ExploreViewController: UIViewController, OpportunityCardDelegate {
         }
     }
     
+    private func showEmptyState() {
+        cardDeckContainer.isHidden = true
+        statusContainerView.isHidden = false
+        countLabel.text = "All caught up"
+
+        statusIconLabel.text = "📭"
+        statusTitleLabel.text = "You're all caught up"
+        statusSubtitleLabel.text = "There are no new opportunities for you right now. New listings are added regularly, so check back soon."
+        refreshInfoLabel.text = ""
+
+        refreshButton.isEnabled = true
+        refreshButton.setTitle("Check Again", for: .normal)
+        refreshButton.backgroundColor = AppTheme.Colors.blue
+        refreshButton.alpha = 1.0
+    }
+
     private func showErrorState(message: String) {
         cardDeckContainer.isHidden = true
         statusContainerView.isHidden = false
