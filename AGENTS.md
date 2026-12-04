@@ -158,6 +158,8 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 
 ## In progress / planned
 
+Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOPE.md).
+
 - Databricks → Postgres. Postgres is live on Openship (`db` service) but empty; persistence still goes through
   Databricks until `databricks_service` is ported. It will be filled by re-running ingestion.
 - The sample cards (`OpportunityCard.mockDeck` in `DataModels.swift`, the `MatchStore` fallback deck) and the demo login
@@ -166,3 +168,9 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 - Gemini rerank is going off by default. Feeds must work with zero Gemini calls.
 - `POST /api/opportunities/{id}/apply` is called by iOS but not implemented yet.
 - App Store launch work (Sign in with Apple, deployment, privacy manifest) is tracked in `AUTH_AND_DEPLOYMENT_ROADMAP.md`.
+- The 3-refreshes-per-hour limit is dropped. The feed hides already-swiped cards and shows a "caught up" state;
+  only a basic per-user API rate limit stays. Don't implement `is_refresh` or refresh counting.
+- The opportunity-detail AI chat is hidden behind a flag for the beta; AI coaching comes after it.
+- Resume PDFs will be stored in Firebase Storage (per-UID path), read and written only by the backend; Postgres
+  keeps the pointer on the profile. Logins stay in Firebase Auth; all other app data goes in Postgres.
+- The profile gets a school field so more schools can be added later.

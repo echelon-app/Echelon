@@ -2,6 +2,8 @@
 
 Open work to get Echelon onto the App Store. For in-flight backend changes (Postgres, all-majors tracks,
 rerank off by default), see "In progress / planned" in [AGENTS.md](AGENTS.md).
+The next milestone is a TestFlight beta for VT students in early spring semester 2027; its full scope is in
+[docs/SCOPE.md](docs/SCOPE.md).
 
 ## Current auth
 

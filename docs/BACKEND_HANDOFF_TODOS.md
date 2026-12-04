@@ -16,6 +16,10 @@ To achieve production readiness and complete end-to-end integration, the backend
 
 ## 1. Discover Feed Rate Limiting & 7-Card Batching Engine
 
+> **Dropped (December 2026):** the 3-refreshes-per-hour limit, `is_refresh`, the 429 refresh response and the
+> `user_refresh_events` table are out. Keep the swiped-card exclusion (task 3) and use a basic per-user API rate
+> limit instead. See [SCOPE.md](SCOPE.md) §4.3.
+
 ### Context
 * **Frontend Requirement:** The Discover page serves opportunities in strict batches of **exactly 7**.
 * **Rate Limit Rule:** A student can manually refresh opportunities a maximum of **3 times within any rolling 1-hour window**.
@@ -214,6 +218,8 @@ To achieve production readiness and complete end-to-end integration, the backend
 ---
 
 ## 5. Conversational Agent & RAG Context (`/api/agent/chat`)
+
+> **Deferred until after the beta:** the chat is hidden behind a flag for the TestFlight beta. See [SCOPE.md](SCOPE.md) §5–6.
 
 ### Context
 * `backend/app/api/agent.py` exposes `POST /api/agent/chat`.
