@@ -162,8 +162,8 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 
 - Databricks → Postgres. Postgres is live on Openship (`db` service) but empty; persistence still goes through
   Databricks until `databricks_service` is ported. It will be filled by re-running ingestion.
-- The sample cards (`OpportunityCard.mockDeck` in `DataModels.swift`, the `MatchStore` fallback deck) and the demo login
-  (`signInDemo` in `AuthService.swift`) are being removed. Don't build on them.
+- The sample cards and demo login are gone. The feed shows an empty ("all caught up") or error state instead;
+  never add sample or placeholder opportunities back.
 - Career tracks move from 14 tech-only tracks (`gemini_service.classify_opportunity`) to an all-majors taxonomy.
 - Gemini rerank is going off by default. Feeds must work with zero Gemini calls.
 - `POST /api/opportunities/{id}/apply` is called by iOS but not implemented yet.

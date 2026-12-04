@@ -4,14 +4,6 @@ import FirebaseAuth
 import FirebaseCore
 import Combine
 
-// MARK: - Demo User Representation
-struct DemoUser: Equatable {
-    let uid: String
-    let email: String
-    let displayName: String
-    let phoneNumber: String?
-}
-
 // MARK: - Presentation UI Delegate for OAuth Flows
 final class AuthPresentationDelegate: NSObject, AuthUIDelegate {
     private weak var presenter: UIViewController?
@@ -43,47 +35,42 @@ final class AuthService: ObservableObject {
     static let shared = AuthService()
     
     private static let stayLoggedInKey = "echelon_stay_logged_in"
-    private static let demoEmailKey = "echelon_demo_user_email"
-    private static let demoNameKey = "echelon_demo_user_name"
-    private static let demoUIDKey = "echelon_demo_user_uid"
-    private static let demoPhoneKey = "echelon_demo_user_phone"
+    /// Keys left behind by the removed demo login; cleared on launch so old installs don't keep them.
+    private static let legacyDemoKeys = [
+        "echelon_demo_user_email",
+        "echelon_demo_user_name",
+        "echelon_demo_user_uid",
+        "echelon_demo_user_phone",
+    ]
     
     @Published var currentUser: FirebaseAuth.User?
-    @Published var demoUser: DemoUser?
     @Published var isAuthenticated: Bool = false
     @Published var isLoading: Bool = false
     @Published var errorMessage: String? = nil
     
     var userEmail: String? {
-        currentUser?.email ?? demoUser?.email
+        currentUser?.email
     }
     
     var userDisplayName: String? {
         if let name = currentUser?.displayName, !name.isEmpty {
             return name
         }
-        return demoUser?.displayName
+        return nil
     }
     
     var userUID: String? {
-        currentUser?.uid ?? demoUser?.uid
+        currentUser?.uid
     }
     
     var userPhoneNumber: String? {
         if let phone = currentUser?.phoneNumber, !phone.isEmpty {
             return phone
         }
-        if let demoPhone = demoUser?.phoneNumber, !demoPhone.isEmpty {
-            return demoPhone
-        }
         if let uid = userUID {
             return UserDefaults.standard.string(forKey: "echelon_phone_\(uid)")
         }
         return nil
-    }
-    
-    var isDemoSession: Bool {
-        demoUser != nil
     }
     
     @Published var stayLoggedIn: Bool {
@@ -113,35 +100,20 @@ final class AuthService: ObservableObject {
             if Auth.auth().currentUser != nil {
                 try? Auth.auth().signOut()
             }
-            UserDefaults.standard.removeObject(forKey: Self.demoEmailKey)
-            UserDefaults.standard.removeObject(forKey: Self.demoNameKey)
-            UserDefaults.standard.removeObject(forKey: Self.demoUIDKey)
-            UserDefaults.standard.removeObject(forKey: Self.demoPhoneKey)
         }
+        Self.legacyDemoKeys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
         
         let initialUser = Auth.auth().currentUser
         self.currentUser = initialUser
-        
-        // Check for persisted demo session
-        if initialUser == nil && self.stayLoggedIn,
-           let dEmail = UserDefaults.standard.string(forKey: Self.demoEmailKey),
-           let dName = UserDefaults.standard.string(forKey: Self.demoNameKey),
-           let dUID = UserDefaults.standard.string(forKey: Self.demoUIDKey) {
-            let dPhone = UserDefaults.standard.string(forKey: Self.demoPhoneKey)
-            self.demoUser = DemoUser(uid: dUID, email: dEmail, displayName: dName, phoneNumber: dPhone)
-            self.isAuthenticated = true
-        } else {
-            self.isAuthenticated = (initialUser != nil)
-        }
+        self.isAuthenticated = (initialUser != nil)
         
         self.authListenerHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor in
                 guard let self = self else { return }
                 if let user = user {
                     self.currentUser = user
-                    self.demoUser = nil
                     self.isAuthenticated = true
-                } else if self.demoUser == nil {
+                } else {
                     self.currentUser = nil
                     self.isAuthenticated = false
                 }
@@ -166,7 +138,6 @@ final class AuthService: ObservableObject {
         
         do {
             let result = try await Auth.auth().signIn(withEmail: trimmedEmail, password: password)
-            self.demoUser = nil
             self.stayLoggedIn = stayLoggedIn
             self.currentUser = result.user
             self.isAuthenticated = true
@@ -209,7 +180,6 @@ final class AuthService: ObservableObject {
             if let phone = trimmedPhone, !phone.isEmpty {
                 UserDefaults.standard.set(phone, forKey: "echelon_phone_\(result.user.uid)")
             }
-            self.demoUser = nil
             self.stayLoggedIn = stayLoggedIn
             self.currentUser = result.user
             self.isAuthenticated = true
@@ -240,7 +210,6 @@ final class AuthService: ObservableObject {
             let uiDelegate: AuthUIDelegate? = topVC != nil ? AuthPresentationDelegate(presenter: topVC) : nil
             let credential = try await provider.credential(with: uiDelegate)
             let result = try await Auth.auth().signIn(with: credential)
-            self.demoUser = nil
             self.currentUser = result.user
             self.isAuthenticated = true
             
@@ -302,7 +271,6 @@ final class AuthService: ObservableObject {
             if let phone = phoneNumber {
                 UserDefaults.standard.set(phone, forKey: "echelon_phone_\(result.user.uid)")
             }
-            self.demoUser = nil
             self.stayLoggedIn = stayLoggedIn
             self.currentUser = result.user
             self.isAuthenticated = true
@@ -332,40 +300,6 @@ final class AuthService: ObservableObject {
         return topController
     }
     
-    // MARK: - Demo Mode Sign In
-    
-    func signInDemo(
-        email: String = "alex.chen@vt.edu",
-        displayName: String = "Alex Chen",
-        phoneNumber: String? = "+1 (540) 555-0199",
-        stayLoggedIn: Bool = true
-    ) {
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        
-        let demoUID = "demo_student_\(UUID().uuidString.prefix(6).lowercased())"
-        let demo = DemoUser(uid: demoUID, email: email, displayName: displayName, phoneNumber: phoneNumber)
-        self.demoUser = demo
-        self.currentUser = nil
-        self.stayLoggedIn = stayLoggedIn
-        self.isAuthenticated = true
-        
-        if stayLoggedIn {
-            UserDefaults.standard.set(email, forKey: Self.demoEmailKey)
-            UserDefaults.standard.set(displayName, forKey: Self.demoNameKey)
-            UserDefaults.standard.set(demoUID, forKey: Self.demoUIDKey)
-            if let p = phoneNumber {
-                UserDefaults.standard.set(p, forKey: Self.demoPhoneKey)
-            }
-        }
-        
-        // Notify pipeline
-        Task {
-            _ = try? await APIService.shared.verifyAuthMe(token: "demo_token_\(demoUID)")
-        }
-    }
-    
     // MARK: - Sign Out
     
     func signOut() {
@@ -374,13 +308,8 @@ final class AuthService: ObservableObject {
                 try Auth.auth().signOut()
             }
             self.currentUser = nil
-            self.demoUser = nil
             self.isAuthenticated = false
             self.errorMessage = nil
-            UserDefaults.standard.removeObject(forKey: Self.demoEmailKey)
-            UserDefaults.standard.removeObject(forKey: Self.demoNameKey)
-            UserDefaults.standard.removeObject(forKey: Self.demoUIDKey)
-            UserDefaults.standard.removeObject(forKey: Self.demoPhoneKey)
         } catch {
             self.errorMessage = error.localizedDescription
         }
@@ -411,14 +340,9 @@ final class AuthService: ObservableObject {
         MatchStore.shared.clearAllData()
         
         self.currentUser = nil
-        self.demoUser = nil
         self.isAuthenticated = false
         self.errorMessage = nil
         
-        UserDefaults.standard.removeObject(forKey: Self.demoEmailKey)
-        UserDefaults.standard.removeObject(forKey: Self.demoNameKey)
-        UserDefaults.standard.removeObject(forKey: Self.demoUIDKey)
-        UserDefaults.standard.removeObject(forKey: Self.demoPhoneKey)
         UserDefaults.standard.removeObject(forKey: "hasCompletedOnboarding")
     }
     
@@ -442,13 +366,8 @@ final class AuthService: ObservableObject {
     // MARK: - ID Token Helper
     
     func getIDToken() async -> String? {
-        if let user = currentUser {
-            return try? await user.getIDToken()
-        }
-        if let demo = demoUser {
-            return "demo_token_\(demo.uid)"
-        }
-        return nil
+        guard let user = currentUser else { return nil }
+        return try? await user.getIDToken()
     }
     
     // MARK: - Smokescreen Test
