@@ -11,11 +11,11 @@ ranks opportunities for them, and the iOS app shows them as cards to swipe and s
 ## Stack and architecture
 
 - iOS: UIKit + SwiftUI, Firebase Auth. Sends the Firebase ID token as `Authorization: Bearer <token>`.
-- Backend: Python 3.13, FastAPI, Pydantic, uv, Gemini (`google-genai`), Firebase Admin SDK, Databricks (being replaced by Postgres).
+- Backend: Python 3.13, FastAPI, Pydantic, uv, Gemini (`google-genai`), Firebase Admin SDK, Postgres (psycopg 3). Databricks code remains only as legacy.
 
 ```
 iOS (UIKit + SwiftUI, Firebase Auth) --Bearer ID token--> FastAPI --> Gemini
-                                                                  --> Databricks SQL warehouse (being replaced)
+                                                                  --> Postgres
 ```
 
 The frontend must never access Gemini or the database directly.
@@ -45,13 +45,14 @@ This repo is public; anything pushed is exposed, even if later removed.
 - Each developer gets their own keys from the `echelon-prod` Google Cloud / Firebase project (ID `echelon-prod-706c0`).
   Keys are never shared in chat or committed.
 
-### Persistence (Databricks → Postgres)
+### Persistence (Postgres)
 
-- No new Databricks code.
-- New persistence goes behind the same module-level functions in the persistence service
-  (`save_student_profile`, `get_active_opportunities`, `save_swipe`, ...) so callers don't change.
-- No Databricks-specific SQL (`MERGE`, `USING DELTA`, Unity Catalog names) in new code.
-- `scripts/seed_opportunities.py` and `scripts/migrate_databricks_schema.py` are legacy.
+- All persistence goes through module-level functions in `app/services/postgres_service.py`
+  (`save_student_profile`, `get_active_opportunities`, `save_swipe`, ...). Queries are parameterized (`%s`), never string-formatted values.
+- Schema changes are new numbered files in `backend/app/db/migrations/` (`0002_....sql`). Never edit a migration
+  that has been merged; they run once each, in order, at app startup.
+- No new Databricks code. `databricks_service.py`, `/test/databricks`, `scripts/seed_opportunities.py` and
+  `scripts/migrate_databricks_schema.py` are legacy and unused by the app.
 
 ## Commands
 
@@ -62,6 +63,9 @@ uv sync                                                   # install deps
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 uv run pytest                                             # all tests (testpaths=tests, pythonpath=.)
 uv run pytest tests/test_swipes.py::test_name -v          # one test
+# Postgres integration tests (skipped unless TEST_DATABASE_URL is set; they WIPE that database):
+docker run --rm -d --name echelon-test-db -e POSTGRES_PASSWORD=test -p 5433:5432 postgres:16-alpine
+TEST_DATABASE_URL=postgresql://postgres:test@localhost:5433/postgres uv run pytest tests/test_postgres_service.py
 uv run python scripts/run_ingestion.py --max-items 25     # scrape -> filter -> Gemini classify -> upsert (live providers)
 ```
 
@@ -83,10 +87,10 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
 
 - `api/`: thin routers registered in `main.py`. User-facing routes depend on `api/deps.py:get_current_user`,
   which verifies the Firebase token; the user's ID is `current_user["uid"]` (Firebase UID = student ID everywhere).
-  `/health`, `/test/gemini` and `/test/databricks` are unauthenticated.
+  `/health`, `/test/gemini`, `/test/postgres` and `/test/databricks` are unauthenticated.
 - `services/`: module-level functions, not classes (except `FirebaseService`). Callers do
-  `from app.services import databricks_service` and call `databricks_service.get_student_profile(uid)`.
-  - Provider services `gemini_service.py`, `databricks_service.py`, `firebase.py` must not import or instantiate each other.
+  `from app.services import postgres_service` and call `postgres_service.get_student_profile(uid)`.
+  - Provider services `gemini_service.py`, `postgres_service.py`, `firebase.py` (and legacy `databricks_service.py`) must not import or instantiate each other.
   - Orchestrators combine providers: `recommendation_service.py`, `echelon_agent_service.py`,
     `ingestion_service.py`, `candidate_retrieval.py`. `eligibility_engine.py` is pure logic.
   - Firebase auth must not contain recommendation logic.
@@ -109,12 +113,15 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
 Agent chat (`POST /api/agent/chat`) loads context, calls `gemini_service.chat_agent`, and persists any
 `updated_preferences`; those preferences feed track weighting in retrieval.
 
-## Current persistence: Databricks (being replaced)
+## Persistence: Postgres
 
-All SQL goes through `databricks_service._execute_statement` against a SQL warehouse, authenticated via a
-`~/.databrickscfg` profile. Tables (`student_profiles`, `opportunities`, `swipes`, `saved_opportunities`,
-`career_preferences`) are Delta tables in `DATABRICKS_CATALOG`.`DATABRICKS_SCHEMA`; opportunities upsert with `MERGE`.
-`_row_to_opportunity` maps rows by column name when given the result schema, otherwise by position (as the test mocks do).
+`postgres_service` uses a psycopg 3 connection pool built lazily from `DATABASE_URL` (rows come back as dicts).
+Tables: `student_profiles`, `career_preferences`, `opportunities`, `swipes`, `saved_opportunities`, plus
+`schema_migrations`. List fields are `TEXT[]`, `career_tracks` is `JSONB`, upserts use `ON CONFLICT`.
+Opportunity upserts keep `first_seen_at` and `created_at`; swipes and saves reference `opportunities(id)`.
+On startup (`main.py` lifespan) `run_migrations()` waits up to 30s for the database, then applies pending files
+under an advisory lock. Without `DATABASE_URL` the app still starts, and persistence calls raise `PostgresServiceError`.
+`GET /test/postgres` reports whether the API can reach the database.
 
 ## Environment variables
 
@@ -125,11 +132,11 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 | `GOOGLE_API_KEY` | For Gemini features | Gemini API key used by `gemini_service` | `echelon-prod` Cloud console → APIs & Services → Credentials (Gemini-restricted key) |
 | `FIREBASE_CREDENTIALS_PATH` | For authenticated routes | Path to a service-account JSON **outside the repo**; unset → Application Default Credentials | Firebase console → Project settings → Service accounts → Generate new private key (`firebase-adminsdk-fbsvc@echelon-prod-706c0...`) |
 | `POSTGRES_PASSWORD` | For `docker compose` / Openship | Password for the `db` service; letters and numbers only | Generate one; team password manager ("Echelon Postgres (Openship)") |
-| `DATABASE_URL` | Not read yet | Set by `docker-compose.yml` for `api` (`postgresql://echelon:...@db:5432/echelon`); code reads it once the Postgres port lands | n/a |
-| `DATABRICKS_CONFIG_PROFILE` | Legacy, for persistence | Profile name in `~/.databrickscfg` | Databricks workspace (not in `echelon-prod`) |
-| `DATABRICKS_WAREHOUSE_ID` | Legacy, for persistence | SQL warehouse ID | Databricks workspace |
-| `DATABRICKS_CATALOG` | Legacy, for persistence | Unity Catalog name | Databricks workspace |
-| `DATABRICKS_SCHEMA` | Legacy, for persistence | Schema name | Databricks workspace |
+| `DATABASE_URL` | For persistence | Postgres connection string read by `postgres_service`. Set by `docker-compose.yml` for `api` (`postgresql://echelon:...@db:5432/echelon`); for local `uv run` point it at your own Postgres | n/a (local: your dev container) |
+| `DATABRICKS_CONFIG_PROFILE` | Legacy, unused by the app | Profile name in `~/.databrickscfg` | Databricks workspace (not in `echelon-prod`) |
+| `DATABRICKS_WAREHOUSE_ID` | Legacy, unused by the app | SQL warehouse ID | Databricks workspace |
+| `DATABRICKS_CATALOG` | Legacy, unused by the app | Unity Catalog name | Databricks workspace |
+| `DATABRICKS_SCHEMA` | Legacy, unused by the app | Schema name | Databricks workspace |
 | `GEMINI_API_KEY` | Optional | Fallback when `GOOGLE_API_KEY` is unset; read from the **shell env only** (see Gotchas) | Same key as `GOOGLE_API_KEY` |
 | `APP_NAME`, `DEBUG` | Optional | FastAPI title and debug flag (defaults `Echelon Backend`, `false`) | n/a |
 | `GEMINI_GENERATIVE_MODEL`, `GEMINI_EMBEDDING_MODEL`, `GEMINI_EMBEDDING_DIMENSION` | Optional, unused | Read into Settings but code hardcodes `gemini-3.8-flash` | n/a |
@@ -138,7 +145,8 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 ## Testing conventions
 
 - Tests never call live providers. Patch at the module path the code looks up, e.g.
-  `mocker.patch("app.services.databricks_service.get_opportunity", ...)` (pytest-mock).
+  `mocker.patch("app.services.postgres_service.get_opportunity", ...)` (pytest-mock).
+  Postgres integration tests are the exception: they need `TEST_DATABASE_URL` (see Commands) and skip without it.
 - Bypass auth with `app.dependency_overrides[get_current_user] = lambda: {"uid": "..."}`; clear it afterward.
 - `conftest.py` provides a `client` fixture (`TestClient(app)`).
 
@@ -160,8 +168,8 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 
 Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOPE.md).
 
-- Databricks → Postgres. Postgres is live on Openship (`db` service) but empty; persistence still goes through
-  Databricks until `databricks_service` is ported. It will be filled by re-running ingestion.
+- Postgres is the live store, but the Openship database is empty until ingestion runs there. Legacy Databricks
+  code (`databricks_service`, its tests, `/test/databricks`, the `databricks-sdk` dependency) is still to be removed.
 - The sample cards and demo login are gone. The feed shows an empty ("all caught up") or error state instead;
   never add sample or placeholder opportunities back.
 - Career tracks move from 14 tech-only tracks (`gemini_service.classify_opportunity`) to an all-majors taxonomy.

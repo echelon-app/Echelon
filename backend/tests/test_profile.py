@@ -86,13 +86,13 @@ def test_get_my_profile_not_found():
             assert response.status_code == 404
 
 
-def test_get_my_profile_databricks_error():
-    """Test retrieving profile handles DatabricksServiceError with 500."""
-    from app.services.databricks_service import DatabricksServiceError
+def test_get_my_profile_postgres_error():
+    """Test retrieving profile handles PostgresServiceError with 500."""
+    from app.services.postgres_service import PostgresServiceError
 
     mock_user = {"uid": "user123"}
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.get_student_profile", side_effect=DatabricksServiceError("DB down")):
+        with patch("app.api.profile.get_student_profile", side_effect=PostgresServiceError("DB down")):
             response = client.get(
                 "/api/profile/me",
                 headers={"Authorization": "Bearer fake_token"}
@@ -132,24 +132,24 @@ def test_parse_profile_gemini_error():
 
 
 
-def test_parse_profile_databricks_save_error():
-    """Ensure failure to save parsed profile to Databricks returns 500."""
+def test_parse_profile_postgres_save_error():
+    """Ensure failure to save parsed profile to Postgres returns 500."""
     from app.models.student import StudentProfile
-    from app.services.databricks_service import DatabricksServiceError
+    from app.services.postgres_service import PostgresServiceError
 
     mock_user = {"uid": "user123"}
     mock_parsed = StudentProfile(major="Computer Science", class_year="Junior")
 
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
         with patch("app.api.profile.parse_resume", return_value=mock_parsed):
-            with patch("app.api.profile.save_student_profile", side_effect=DatabricksServiceError("DB merge failed")):
+            with patch("app.api.profile.save_student_profile", side_effect=PostgresServiceError("DB merge failed")):
                 response = client.post(
                     "/api/profile/parse",
                     headers={"Authorization": "Bearer fake_token"},
                     files={"resume": ("test.pdf", b"dummy content", "application/pdf")},
                 )
                 assert response.status_code == 500
-                assert "failed to save to Databricks" in response.json()["detail"]
+                assert "failed to save" in response.json()["detail"]
 
 
 def test_create_profile_requires_auth():
@@ -195,15 +195,15 @@ def test_create_profile_success():
             assert saved_profile.class_year == "2027"
 
 
-def test_create_profile_databricks_error():
-    """Ensure manual profile creation handles Databricks error with 500."""
-    from app.services.databricks_service import DatabricksServiceError
+def test_create_profile_postgres_error():
+    """Ensure manual profile creation handles Postgres error with 500."""
+    from app.services.postgres_service import PostgresServiceError
 
     mock_user = {"uid": "user123"}
     payload = {"major": "Mechanical Engineering", "graduation_year": 2026}
 
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.save_student_profile", side_effect=DatabricksServiceError("Connection lost")):
+        with patch("app.api.profile.save_student_profile", side_effect=PostgresServiceError("Connection lost")):
             response = client.post(
                 "/api/profile",
                 headers={"Authorization": "Bearer fake_token"},

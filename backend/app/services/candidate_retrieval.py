@@ -9,7 +9,7 @@ from datetime import datetime
 from app.models.opportunity import Opportunity
 from app.models.recommendation import CareerPreferences
 from app.models.student import StudentProfile
-from app.services import databricks_service
+from app.services import postgres_service
 from app.services.eligibility_engine import INELIGIBLE, evaluate_eligibility
 
 
@@ -35,7 +35,7 @@ def get_top_candidates(
     """Retrieves and scores top candidates based on deterministic heuristics."""
 
     if all_opportunities is None:
-        all_opportunities = databricks_service.get_active_opportunities()
+        all_opportunities = postgres_service.get_active_opportunities()
 
     scored_candidates: list[tuple[float, Opportunity]] = []
 

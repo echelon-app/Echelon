@@ -1,7 +1,7 @@
 """Unit tests for the Candidate Retrieval System.
 
 Tests heuristic scoring, track weighting, skill and interest overlaps, eligibility filtering,
-and Databricks fallback fetching.
+and Postgres fallback fetching.
 """
 
 from unittest.mock import patch
@@ -105,13 +105,13 @@ class TestCandidateRetrieval:
 
         assert len(candidates) == 3
 
-    def test_retrieves_from_databricks_when_opportunities_none(self):
+    def test_retrieves_from_postgres_when_opportunities_none(self):
         profile = StudentProfile()
         prefs = CareerPreferences()
         mock_opps = [_make_opp("db-opp-1"), _make_opp("db-opp-2")]
 
         with patch(
-            "app.services.databricks_service.get_active_opportunities",
+            "app.services.postgres_service.get_active_opportunities",
             return_value=mock_opps,
         ) as mock_get_active:
             candidates = get_top_candidates(profile=profile, preferences=prefs)

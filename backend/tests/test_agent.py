@@ -39,10 +39,10 @@ class TestAgentService:
         )
 
         with (
-            patch("app.services.databricks_service.get_student_profile", return_value=profile),
-            patch("app.services.databricks_service.get_career_preferences", return_value=prefs),
+            patch("app.services.postgres_service.get_student_profile", return_value=profile),
+            patch("app.services.postgres_service.get_career_preferences", return_value=prefs),
             patch("app.services.gemini_service.chat_agent", return_value=mock_agent_update),
-            patch("app.services.databricks_service.save_career_preferences") as mock_save_prefs,
+            patch("app.services.postgres_service.save_career_preferences") as mock_save_prefs,
         ):
             resp = handle_chat("user-123", "Hi, I am looking for summer internships.")
 
@@ -64,10 +64,10 @@ class TestAgentService:
         )
 
         with (
-            patch("app.services.databricks_service.get_student_profile", return_value=profile),
-            patch("app.services.databricks_service.get_career_preferences", return_value=prefs),
+            patch("app.services.postgres_service.get_student_profile", return_value=profile),
+            patch("app.services.postgres_service.get_career_preferences", return_value=prefs),
             patch("app.services.gemini_service.chat_agent", return_value=mock_agent_update),
-            patch("app.services.databricks_service.save_career_preferences") as mock_save_prefs,
+            patch("app.services.postgres_service.save_career_preferences") as mock_save_prefs,
         ):
             resp = handle_chat("user-123", "I want cloud infrastructure jobs in Northern Virginia.")
 
@@ -77,7 +77,7 @@ class TestAgentService:
         mock_save_prefs.assert_called_once_with("user-123", new_prefs)
 
     def test_handle_chat_missing_profile_raises_service_error(self):
-        with patch("app.services.databricks_service.get_student_profile", return_value=None):
+        with patch("app.services.postgres_service.get_student_profile", return_value=None):
             with pytest.raises(AgentServiceError) as exc:
                 handle_chat("user-unknown", "Hello")
 
@@ -91,8 +91,8 @@ class TestAgentService:
         )
 
         with (
-            patch("app.services.databricks_service.get_student_profile", return_value=profile),
-            patch("app.services.databricks_service.get_career_preferences", return_value=None),
+            patch("app.services.postgres_service.get_student_profile", return_value=profile),
+            patch("app.services.postgres_service.get_career_preferences", return_value=None),
             patch("app.services.gemini_service.chat_agent", return_value=mock_agent_update) as mock_chat,
         ):
             resp = handle_chat("user-123", "Hello")
@@ -181,13 +181,13 @@ class TestAgentRoute:
         assert response.status_code == 401
 
     def test_chat_route_provider_error_returns_sanitized_500(self):
-        """Chat route returns sanitized 500 when Databricks or Gemini raises."""
-        from app.services.databricks_service import DatabricksServiceError
+        """Chat route returns sanitized 500 when Postgres or Gemini raises."""
+        from app.services.postgres_service import PostgresServiceError
 
         mock_user = {"uid": "user-456"}
         with (
             patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user),
-            patch("app.api.agent.handle_chat", side_effect=DatabricksServiceError("Databricks secret timeout")),
+            patch("app.api.agent.handle_chat", side_effect=PostgresServiceError("Postgres secret timeout")),
         ):
             response = client.post(
                 "/api/agent/chat",
@@ -196,4 +196,4 @@ class TestAgentRoute:
             )
         assert response.status_code == 500
         assert "Failed to process chat request." in response.json()["detail"]
-        assert "Databricks secret timeout" not in response.json()["detail"]
+        assert "Postgres secret timeout" not in response.json()["detail"]

@@ -9,7 +9,7 @@ from app.schemas.responses import (
     StatusResponse,
     SwipeResponse,
 )
-from app.services import databricks_service
+from app.services import postgres_service
 
 router = APIRouter(prefix="/api", tags=["swipes"])
 
@@ -21,11 +21,11 @@ async def record_swipe(
 ):
     """Record a swipe (left/right) on an opportunity.
 
-    Persists the swipe to Databricks.
+    Persists the swipe to Postgres.
     Right swipes also save the opportunity.
     """
     student_id = current_user["uid"]
-    if databricks_service.get_opportunity(request.opportunity_id) is None:
+    if postgres_service.get_opportunity(request.opportunity_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Opportunity not found.",
@@ -36,11 +36,11 @@ async def record_swipe(
         opportunity_id=request.opportunity_id,
         direction=request.direction,
     )
-    databricks_service.save_swipe(student_id, request.opportunity_id, request.direction)
+    postgres_service.save_swipe(student_id, request.opportunity_id, request.direction)
     if request.direction == "right":
-        databricks_service.save_saved_opportunity(student_id, request.opportunity_id)
+        postgres_service.save_saved_opportunity(student_id, request.opportunity_id)
     else:
-        databricks_service.remove_saved_opportunity(student_id, request.opportunity_id)
+        postgres_service.remove_saved_opportunity(student_id, request.opportunity_id)
     return SwipeResponse(
         id=swipe.id,
         student_id=swipe.student_id,
@@ -58,7 +58,7 @@ async def get_saved_opportunities(
     student_id = current_user["uid"]
     return SavedOpportunitiesResponse(
         student_id=student_id,
-        opportunities=databricks_service.get_saved_opportunities(student_id),
+        opportunities=postgres_service.get_saved_opportunities(student_id),
     )
 
 
@@ -69,9 +69,9 @@ async def save_opportunity(
 ):
     """Explicitly save an opportunity (outside of swiping)."""
     student_id = current_user["uid"]
-    if databricks_service.get_opportunity(opportunity_id) is None:
+    if postgres_service.get_opportunity(opportunity_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Opportunity not found.")
-    databricks_service.save_saved_opportunity(student_id, opportunity_id)
+    postgres_service.save_saved_opportunity(student_id, opportunity_id)
     return {"student_id": student_id, "opportunity_id": opportunity_id}
 
 
@@ -82,7 +82,7 @@ async def delete_saved_opportunity(
 ):
     """Remove a saved opportunity; repeated deletes remain successful."""
     student_id = current_user["uid"]
-    if databricks_service.get_opportunity(opportunity_id) is None:
+    if postgres_service.get_opportunity(opportunity_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Opportunity not found.")
-    databricks_service.remove_saved_opportunity(student_id, opportunity_id)
+    postgres_service.remove_saved_opportunity(student_id, opportunity_id)
     return {"status": "success"}

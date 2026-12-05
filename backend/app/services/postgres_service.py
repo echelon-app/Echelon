@@ -1,0 +1,420 @@
+"""Postgres persistence service.
+
+Replaces ``databricks_service`` behind the same module-level functions
+(``save_student_profile``, ``get_active_opportunities``, ``save_swipe``, ...),
+so callers only change the module they import.
+
+Uses a psycopg 3 connection pool built lazily from ``DATABASE_URL``. All
+functions are synchronous, like the Databricks service they replace.
+Schema changes live in ``app/db/migrations/*.sql`` and are applied by
+``run_migrations()`` at app startup.
+"""
+
+import logging
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator, Optional
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
+
+from app.core.config import settings
+from app.models.opportunity import CareerTrackAffinity, Opportunity
+from app.models.recommendation import CareerPreferences
+from app.models.student import StudentProfile
+
+logger = logging.getLogger(__name__)
+
+MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "db" / "migrations"
+
+# Arbitrary constant: serializes run_migrations() across processes starting at once.
+_MIGRATION_LOCK_ID = 727_001
+
+_pool: ConnectionPool | None = None
+
+
+class PostgresServiceError(Exception):
+    """Raised when the Postgres service cannot fulfil a request.
+
+    Messages are generic; the underlying driver error is logged, not exposed.
+    """
+
+
+# ---------------------------------------------------------------------------
+# Connection pool
+# ---------------------------------------------------------------------------
+
+
+def _get_pool() -> ConnectionPool:
+    global _pool
+    if _pool is None:
+        _pool = ConnectionPool(
+            conninfo=_database_url(),
+            min_size=1,
+            max_size=10,
+            kwargs={"row_factory": dict_row},
+            timeout=10,
+            open=True,
+        )
+    return _pool
+
+
+def close_pool() -> None:
+    """Close the pool (app shutdown, tests)."""
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
+
+
+@contextmanager
+def _connection() -> Iterator[psycopg.Connection]:
+    """Yield a pooled connection inside a transaction; map driver errors to PostgresServiceError."""
+    try:
+        with _get_pool().connection() as conn:
+            yield conn
+    except PostgresServiceError:
+        raise
+    except psycopg.Error as exc:
+        logger.error("Postgres error: %s", exc)
+        raise PostgresServiceError("Postgres query failed. Check logs for details.") from exc
+
+
+def check_connection() -> str:
+    """Return the server version string; used by the /test/postgres smoke route."""
+    with _connection() as conn:
+        row = conn.execute("SHOW server_version").fetchone()
+    return row["server_version"]
+
+
+# ---------------------------------------------------------------------------
+# Migrations
+# ---------------------------------------------------------------------------
+
+
+def _migration_files() -> list[Path]:
+    return sorted(MIGRATIONS_DIR.glob("*.sql"))
+
+
+def _database_url() -> str:
+    if settings.database_url is None:
+        raise PostgresServiceError(
+            "DATABASE_URL is not set. Add it to your environment or .env file."
+        )
+    return settings.database_url.get_secret_value()
+
+
+def run_migrations(wait_seconds: float = 30.0) -> list[str]:
+    """Apply any migration files not yet recorded in ``schema_migrations``.
+
+    Waits up to ``wait_seconds`` for the database to accept connections (the
+    ``db`` container may still be starting). Each file runs in its own
+    transaction on a dedicated connection. Returns the names of the files applied.
+    """
+    url = _database_url()
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            conn = psycopg.connect(url, autocommit=True, row_factory=dict_row, connect_timeout=5)
+            break
+        except psycopg.OperationalError as exc:
+            if time.monotonic() >= deadline:
+                logger.error("Postgres not reachable for migrations: %s", exc)
+                raise PostgresServiceError("Postgres is not reachable. Check logs for details.") from exc
+            logger.info("Waiting for Postgres to accept connections...")
+            time.sleep(1)
+
+    applied: list[str] = []
+    try:
+        with conn:
+            conn.execute("SELECT pg_advisory_lock(%s)", (_MIGRATION_LOCK_ID,))
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    name       TEXT PRIMARY KEY,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+                """
+            )
+            done = {r["name"] for r in conn.execute("SELECT name FROM schema_migrations")}
+            for path in _migration_files():
+                if path.name in done:
+                    continue
+                logger.info("Applying migration %s", path.name)
+                with conn.transaction():
+                    conn.execute(path.read_text())
+                    conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (path.name,))
+                applied.append(path.name)
+            # Closing the connection releases the advisory lock.
+    except psycopg.Error as exc:
+        logger.error("Migration failed: %s", exc)
+        raise PostgresServiceError("Postgres migration failed. Check logs for details.") from exc
+    return applied
+
+
+# ---------------------------------------------------------------------------
+# Student profiles
+# ---------------------------------------------------------------------------
+
+
+def save_student_profile(firebase_uid: str, profile: StudentProfile) -> None:
+    """Upsert a student profile keyed by Firebase UID; ``created_at`` is kept on update."""
+    with _connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO student_profiles
+                (firebase_uid, major, class_year, bio, skills, interests, coursework, experience)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (firebase_uid) DO UPDATE SET
+                major = EXCLUDED.major,
+                class_year = EXCLUDED.class_year,
+                bio = EXCLUDED.bio,
+                skills = EXCLUDED.skills,
+                interests = EXCLUDED.interests,
+                coursework = EXCLUDED.coursework,
+                experience = EXCLUDED.experience,
+                updated_at = now()
+            """,
+            (
+                firebase_uid,
+                profile.major,
+                profile.class_year,
+                profile.bio,
+                profile.skills,
+                profile.interests,
+                profile.coursework,
+                profile.experience,
+            ),
+        )
+
+
+def get_student_profile(firebase_uid: str) -> Optional[StudentProfile]:
+    """Return the profile for a Firebase UID, or ``None`` if there isn't one."""
+    with _connection() as conn:
+        row = conn.execute(
+            """
+            SELECT major, class_year, bio, skills, interests, coursework, experience
+            FROM student_profiles WHERE firebase_uid = %s
+            """,
+            (firebase_uid,),
+        ).fetchone()
+    return StudentProfile(**row) if row else None
+
+
+# ---------------------------------------------------------------------------
+# Career preferences
+# ---------------------------------------------------------------------------
+
+_PREFERENCE_COLUMNS = (
+    "career_tracks", "preferred_role_types", "preferred_locations", "remote_preference",
+    "industries_of_interest", "technologies_to_use", "technologies_to_learn",
+    "research_vs_industry", "startup_vs_large_company", "career_goals", "other_preferences",
+)
+
+
+def save_career_preferences(firebase_uid: str, prefs: CareerPreferences) -> None:
+    """Upsert career preferences keyed by Firebase UID."""
+    values = prefs.model_dump()
+    values["career_tracks"] = Jsonb([ct.model_dump() for ct in prefs.career_tracks])
+    cols = ", ".join(_PREFERENCE_COLUMNS)
+    placeholders = ", ".join(f"%({c})s" for c in _PREFERENCE_COLUMNS)
+    updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in _PREFERENCE_COLUMNS)
+    with _connection() as conn:
+        conn.execute(
+            f"""
+            INSERT INTO career_preferences (firebase_uid, {cols})
+            VALUES (%(firebase_uid)s, {placeholders})
+            ON CONFLICT (firebase_uid) DO UPDATE SET {updates}, updated_at = now()
+            """,
+            {"firebase_uid": firebase_uid, **{c: values[c] for c in _PREFERENCE_COLUMNS}},
+        )
+
+
+def get_career_preferences(firebase_uid: str) -> Optional[CareerPreferences]:
+    """Return career preferences for a Firebase UID, or ``None`` if there are none."""
+    with _connection() as conn:
+        row = conn.execute(
+            f"SELECT {', '.join(_PREFERENCE_COLUMNS)} FROM career_preferences WHERE firebase_uid = %s",
+            (firebase_uid,),
+        ).fetchone()
+    if not row:
+        return None
+    row["career_tracks"] = _parse_career_tracks(row["career_tracks"])
+    return CareerPreferences(**row)
+
+
+# ---------------------------------------------------------------------------
+# Opportunities
+# ---------------------------------------------------------------------------
+
+_OPPORTUNITY_COLUMNS = (
+    "id", "title", "organization", "opportunity_type", "description", "source_url",
+    "source_name", "source_age", "active", "first_seen_at", "last_seen_at",
+    "skills", "interests", "eligibility", "majors", "class_years",
+    "school_restrictions", "eligibility_notes", "degree_levels",
+    "work_authorization_requirements", "career_tracks", "location", "remote_status",
+    "time_commitment", "compensation", "deadline", "apply_url", "contact_name",
+    "contact_email",
+)
+_OPP_SELECT_COLS = ", ".join(f"o.{c}" for c in _OPPORTUNITY_COLUMNS)
+
+# On re-ingestion, keep when we first saw a listing and when the row was created.
+_OPP_UPDATE_COLUMNS = tuple(c for c in _OPPORTUNITY_COLUMNS if c not in ("id", "first_seen_at"))
+
+_UPSERT_OPPORTUNITY_SQL = f"""
+INSERT INTO opportunities ({", ".join(_OPPORTUNITY_COLUMNS)})
+VALUES ({", ".join(f"%({c})s" for c in _OPPORTUNITY_COLUMNS)})
+ON CONFLICT (id) DO UPDATE SET
+    {", ".join(f"{c} = EXCLUDED.{c}" for c in _OPP_UPDATE_COLUMNS)},
+    updated_at = now()
+"""
+
+
+def _parse_career_tracks(val: Any) -> list[CareerTrackAffinity]:
+    """Parse stored career tracks (list of dicts, or bare track names) leniently."""
+    if not isinstance(val, list):
+        return []
+    tracks: list[CareerTrackAffinity] = []
+    for item in val:
+        try:
+            if isinstance(item, dict):
+                tracks.append(CareerTrackAffinity(**item))
+            elif isinstance(item, str):
+                tracks.append(CareerTrackAffinity(track=item, weight=0.5))
+        except Exception as exc:
+            logger.warning("Skipping invalid career track %r: %s", item, exc)
+    return tracks
+
+
+def _opportunity_params(opportunity: Opportunity) -> dict[str, Any]:
+    params = opportunity.model_dump()
+    params["career_tracks"] = Jsonb([ct.model_dump() for ct in opportunity.career_tracks])
+    return {c: params[c] for c in _OPPORTUNITY_COLUMNS}
+
+
+def _row_to_opportunity(row: dict[str, Any]) -> Opportunity:
+    data = dict(row)
+    data["career_tracks"] = _parse_career_tracks(data.get("career_tracks"))
+    # Model defaults apply where the column is NULL (e.g. rows written before a field existed).
+    return Opportunity(**{k: v for k, v in data.items() if v is not None})
+
+
+def _rows_to_opportunities(rows: list[dict[str, Any]]) -> list[Opportunity]:
+    opportunities: list[Opportunity] = []
+    for row in rows:
+        try:
+            opportunities.append(_row_to_opportunity(row))
+        except Exception as exc:
+            logger.warning("Skipping unparseable opportunity row %r: %s", row.get("id"), exc)
+    return opportunities
+
+
+def save_opportunity(opportunity: Opportunity) -> None:
+    """Upsert one opportunity keyed by ``opportunity.id``."""
+    save_opportunities([opportunity])
+
+
+def save_opportunities(opportunities: list[Opportunity]) -> None:
+    """Upsert opportunities in a single transaction."""
+    if not opportunities:
+        return
+    with _connection() as conn:
+        with conn.cursor() as cur:
+            cur.executemany(
+                _UPSERT_OPPORTUNITY_SQL, [_opportunity_params(o) for o in opportunities]
+            )
+
+
+def upsert_opportunities(opportunities: list[Opportunity]) -> None:
+    """Alias for ``save_opportunities``."""
+    save_opportunities(opportunities)
+
+
+def get_opportunity(opportunity_id: str) -> Optional[Opportunity]:
+    """Return one opportunity by ID, or ``None``."""
+    with _connection() as conn:
+        row = conn.execute(
+            f"SELECT {_OPP_SELECT_COLS} FROM opportunities o WHERE o.id = %s",
+            (opportunity_id,),
+        ).fetchone()
+    return _row_to_opportunity(row) if row else None
+
+
+def list_opportunities(limit: int = 100) -> list[Opportunity]:
+    """Return up to ``limit`` opportunities, newest first."""
+    with _connection() as conn:
+        rows = conn.execute(
+            f"SELECT {_OPP_SELECT_COLS} FROM opportunities o ORDER BY o.created_at DESC LIMIT %s",
+            (limit,),
+        ).fetchall()
+    return _rows_to_opportunities(rows)
+
+
+def get_active_opportunities(limit: int = 500) -> list[Opportunity]:
+    """Return up to ``limit`` active opportunities."""
+    with _connection() as conn:
+        rows = conn.execute(
+            f"SELECT {_OPP_SELECT_COLS} FROM opportunities o WHERE o.active LIMIT %s",
+            (limit,),
+        ).fetchall()
+    return _rows_to_opportunities(rows)
+
+
+# ---------------------------------------------------------------------------
+# Swipes and saved opportunities
+# ---------------------------------------------------------------------------
+
+
+def save_swipe(student_id: str, opportunity_id: str, direction: str) -> None:
+    """Record a swipe; swiping the same opportunity again overwrites the direction."""
+    with _connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO swipes (student_id, opportunity_id, direction)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (student_id, opportunity_id)
+            DO UPDATE SET direction = EXCLUDED.direction, created_at = now()
+            """,
+            (student_id, opportunity_id, direction),
+        )
+
+
+def save_saved_opportunity(student_id: str, opportunity_id: str) -> None:
+    """Save an opportunity for a student (idempotent)."""
+    with _connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO saved_opportunities (student_id, opportunity_id)
+            VALUES (%s, %s)
+            ON CONFLICT DO NOTHING
+            """,
+            (student_id, opportunity_id),
+        )
+
+
+def remove_saved_opportunity(student_id: str, opportunity_id: str) -> None:
+    """Remove a saved opportunity (no-op if it wasn't saved)."""
+    with _connection() as conn:
+        conn.execute(
+            "DELETE FROM saved_opportunities WHERE student_id = %s AND opportunity_id = %s",
+            (student_id, opportunity_id),
+        )
+
+
+def get_saved_opportunities(student_id: str) -> list[Opportunity]:
+    """Return a student's saved opportunities, most recently saved first."""
+    with _connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {_OPP_SELECT_COLS}
+            FROM opportunities o
+            JOIN saved_opportunities s ON o.id = s.opportunity_id
+            WHERE s.student_id = %s
+            ORDER BY s.created_at DESC
+            """,
+            (student_id,),
+        ).fetchall()
+    return _rows_to_opportunities(rows)

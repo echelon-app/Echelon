@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from app.api.deps import get_current_user
 from app.models.student import StudentProfile
 from app.schemas.requests import ProfileCreateRequest
-from app.services.databricks_service import (
-    DatabricksServiceError,
+from app.services.postgres_service import (
+    PostgresServiceError,
     get_student_profile,
     save_student_profile,
 )
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/profile", tags=["profile"])
 @router.get("/me", response_model=StudentProfile)
 async def get_my_profile(current_user: dict = Depends(get_current_user)):
     """
-    Retrieve the authenticated user's profile from Databricks.
+    Retrieve the authenticated user's profile from Postgres.
     """
     uid = current_user.get("uid")
     if not uid:
@@ -36,8 +36,8 @@ async def get_my_profile(current_user: dict = Depends(get_current_user)):
         return profile
     except HTTPException:
         raise
-    except DatabricksServiceError as e:
-        logger.error("Databricks error in get_my_profile for uid %s: %s", uid, e, exc_info=True)
+    except PostgresServiceError as e:
+        logger.error("Postgres error in get_my_profile for uid %s: %s", uid, e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve profile.",
@@ -59,7 +59,7 @@ async def parse_profile_route(
 ):
     """
     Parse a student's resume PDF (and optional bio/interests) into a structured profile,
-    and persist it to Databricks keyed by the user's Firebase UID.
+    and persist it to Postgres keyed by the user's Firebase UID.
     Requires Firebase Authentication.
     """
     if not resume.filename.endswith(".pdf"):
@@ -77,7 +77,7 @@ async def parse_profile_route(
         pdf_bytes = await resume.read()
         parsed_profile = parse_resume(pdf_bytes=pdf_bytes, bio=bio, interests=interests)
 
-        # Persist to Databricks
+        # Persist to Postgres
         logger.info("Authenticated Firebase UID for profile save: %s", uid)
         save_student_profile(uid, parsed_profile)
         logger.info("Successfully persisted profile for Firebase UID: %s", uid)
@@ -89,11 +89,11 @@ async def parse_profile_route(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to parse resume with AI service.",
         )
-    except DatabricksServiceError as e:
-        logger.error("Databricks error saving parsed profile for uid %s: %s", uid, e, exc_info=True)
+    except PostgresServiceError as e:
+        logger.error("Postgres error saving parsed profile for uid %s: %s", uid, e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Profile parsed but failed to save to Databricks.",
+            detail="Profile parsed but failed to save.",
         )
     except Exception as e:
         logger.error("Unexpected error in parse_profile for uid %s: %s", uid, e, exc_info=True)
@@ -133,8 +133,8 @@ async def create_profile(
         save_student_profile(uid, profile)
         logger.info("Successfully persisted profile for Firebase UID: %s", uid)
         return profile
-    except DatabricksServiceError as e:
-        logger.error("Databricks error saving profile for uid %s: %s", uid, e, exc_info=True)
+    except PostgresServiceError as e:
+        logger.error("Postgres error saving profile for uid %s: %s", uid, e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to save profile.",
