@@ -23,7 +23,7 @@ internships, research, jobs and campus opportunities as cards to swipe right to 
 
 ```
 iOS app (UIKit + SwiftUI, Firebase Auth) --Bearer ID token--> FastAPI backend --> Gemini (resume parsing, ranking)
-                                                                              --> Database (Databricks, moving to Postgres)
+                                                                              --> Postgres
 ```
 
 - **iOS** (`ios/`): UIKit + SwiftUI app. Users sign in with Firebase Auth, and every API call sends the Firebase ID token.

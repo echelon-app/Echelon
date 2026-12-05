@@ -5,7 +5,7 @@ import logging
 from pydantic import BaseModel
 
 from app.models.recommendation import CareerPreferences
-from app.services import databricks_service, gemini_service
+from app.services import postgres_service, gemini_service
 
 logger = logging.getLogger(__name__)
 
@@ -27,13 +27,13 @@ def handle_chat(uid: str, user_message: str) -> AgentChatResponse:
     """Handles a chat message from the user, updates preferences, and replies."""
 
     # 1. Load context
-    profile = databricks_service.get_student_profile(uid)
+    profile = postgres_service.get_student_profile(uid)
     if not profile:
         raise AgentServiceError(
             "Student profile not found. Please complete onboarding first."
         )
 
-    preferences = databricks_service.get_career_preferences(uid)
+    preferences = postgres_service.get_career_preferences(uid)
     if not preferences:
         preferences = CareerPreferences()
 
@@ -44,8 +44,8 @@ def handle_chat(uid: str, user_message: str) -> AgentChatResponse:
 
     updated = False
     if update_response.updated_preferences:
-        # Save to Databricks
-        databricks_service.save_career_preferences(
+        # Save to Postgres
+        postgres_service.save_career_preferences(
             uid, update_response.updated_preferences
         )
         updated = True

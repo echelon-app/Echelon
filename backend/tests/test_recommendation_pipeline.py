@@ -59,7 +59,7 @@ def _make_sample_opp(opp_id: str, title: str, active: bool = True) -> Opportunit
 
 class TestRecommendationServiceOrchestration:
     def test_full_pipeline_success(self):
-        """Recommendation workflow correctly chains Databricks, heuristics, and Gemini."""
+        """Recommendation workflow correctly chains Postgres, heuristics, and Gemini."""
         student = _make_sample_student("user-abc")
         prefs = _make_sample_prefs()
         opp1 = _make_sample_opp("opp-1", "Systems Software Intern")
@@ -75,10 +75,10 @@ class TestRecommendationServiceOrchestration:
         ]
 
         with (
-            patch("app.services.databricks_service.get_student_profile", return_value=student),
-            patch("app.services.databricks_service.get_career_preferences", return_value=prefs),
+            patch("app.services.postgres_service.get_student_profile", return_value=student),
+            patch("app.services.postgres_service.get_career_preferences", return_value=prefs),
             patch(
-                "app.services.databricks_service.get_active_opportunities",
+                "app.services.postgres_service.get_active_opportunities",
                 return_value=[opp1, opp2],
             ),
             patch("app.services.gemini_service.rerank_opportunities", return_value=mock_reranked),
@@ -93,8 +93,8 @@ class TestRecommendationServiceOrchestration:
         assert resp.opportunities[0].eligibility_status in ("ELIGIBLE", "UNKNOWN")
 
     def test_missing_student_profile_raises(self):
-        """When student profile does not exist in Databricks, raises RecommendationServiceError."""
-        with patch("app.services.databricks_service.get_student_profile", return_value=None):
+        """When student profile does not exist in Postgres, raises RecommendationServiceError."""
+        with patch("app.services.postgres_service.get_student_profile", return_value=None):
             with pytest.raises(RecommendationServiceError) as exc:
                 get_recommendations("unknown-user")
             assert "Student profile not found" in str(exc.value)
@@ -105,10 +105,10 @@ class TestRecommendationServiceOrchestration:
         opp = _make_sample_opp("opp-10", "Web Development Assistant")
 
         with (
-            patch("app.services.databricks_service.get_student_profile", return_value=student),
-            patch("app.services.databricks_service.get_career_preferences", return_value=None),
+            patch("app.services.postgres_service.get_student_profile", return_value=student),
+            patch("app.services.postgres_service.get_career_preferences", return_value=None),
             patch(
-                "app.services.databricks_service.get_active_opportunities",
+                "app.services.postgres_service.get_active_opportunities",
                 return_value=[opp],
             ),
             patch(
@@ -134,9 +134,9 @@ class TestRecommendationServiceOrchestration:
         prefs = _make_sample_prefs()
 
         with (
-            patch("app.services.databricks_service.get_student_profile", return_value=student),
-            patch("app.services.databricks_service.get_career_preferences", return_value=prefs),
-            patch("app.services.databricks_service.get_active_opportunities", return_value=[]),
+            patch("app.services.postgres_service.get_student_profile", return_value=student),
+            patch("app.services.postgres_service.get_career_preferences", return_value=prefs),
+            patch("app.services.postgres_service.get_active_opportunities", return_value=[]),
             patch("app.services.gemini_service.rerank_opportunities") as mock_gemini,
         ):
             resp = get_recommendations("user-empty", limit=10)
@@ -158,15 +158,15 @@ class TestRecommendationAPIRoute:
         try:
             with (
                 patch(
-                    "app.services.databricks_service.get_student_profile",
+                    "app.services.postgres_service.get_student_profile",
                     return_value=student,
                 ),
                 patch(
-                    "app.services.databricks_service.get_career_preferences",
+                    "app.services.postgres_service.get_career_preferences",
                     return_value=CareerPreferences(),
                 ),
                 patch(
-                    "app.services.databricks_service.get_active_opportunities",
+                    "app.services.postgres_service.get_active_opportunities",
                     return_value=[opp],
                 ),
                 patch(

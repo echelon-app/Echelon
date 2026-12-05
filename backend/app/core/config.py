@@ -48,7 +48,11 @@ class Settings(BaseSettings):
     # Firebase Authentication
     firebase_credentials_path: str | None = None
 
-    # Databricks
+    # Postgres
+    # Set by docker-compose for the api service; unset means persistence calls fail with PostgresServiceError.
+    database_url: SecretStr | None = None
+
+    # Databricks (legacy, being replaced by Postgres)
     # Name of the CLI profile in ~/.databrickscfg to use for unified auth.
     databricks_host: str | None = None
     databricks_config_profile: str | None = None

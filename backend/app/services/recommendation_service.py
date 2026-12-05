@@ -6,7 +6,7 @@ from app.models.recommendation import (
     CareerPreferences,
     RecommendationsResponse,
 )
-from app.services import candidate_retrieval, databricks_service, gemini_service
+from app.services import candidate_retrieval, postgres_service, gemini_service
 from app.services.eligibility_engine import evaluate_eligibility
 
 logger = logging.getLogger(__name__)
@@ -24,13 +24,13 @@ def get_recommendations(uid: str, limit: int = 10) -> RecommendationsResponse:
     """End-to-end recommendation workflow."""
 
     # 1. Load context
-    profile = databricks_service.get_student_profile(uid)
+    profile = postgres_service.get_student_profile(uid)
     if not profile:
         raise StudentProfileNotFoundError(
             "Student profile not found. Please complete onboarding first."
         )
 
-    preferences = databricks_service.get_career_preferences(uid)
+    preferences = postgres_service.get_career_preferences(uid)
     if not preferences:
         # Default empty preferences if none exist yet
         preferences = CareerPreferences()

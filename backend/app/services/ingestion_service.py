@@ -1,4 +1,4 @@
-"""Ingestion service for pulling opportunities, filtering, enriching, and persisting to Databricks.
+"""Ingestion service for pulling opportunities, filtering, enriching, and persisting to Postgres.
 
 This module provides the production ingestion pipeline separate from user-facing
 recommendation workflows. It does NOT run automatically on user requests or UI refreshes.
@@ -13,11 +13,11 @@ from app.ingestion.filters import IngestionPipeline
 from app.ingestion.simplify_jobs import SimplifyJobsAdapter
 from app.ingestion.virginia_tech import VirginiaTechAdapter
 from app.models.opportunity import Opportunity
-from app.services import databricks_service, gemini_service
+from app.services import postgres_service, gemini_service
 
 logger = logging.getLogger(__name__)
 
-# Known dummy/simulation IDs and placeholders that must never be written to Databricks
+# Known dummy/simulation IDs and placeholders that must never be written to Postgres
 _DISALLOWED_DUMMY_IDS = {"1", "2", "3", "dummy", "test-dummy", "mock-opp"}
 _DISALLOWED_DUMMY_ORGS = {"mockorg", "dummycorp", "testorganization"}
 
@@ -60,7 +60,7 @@ def run_ingestion_pipeline(
     strict_tech_only: bool = True,
     max_items: Optional[int] = None,
 ) -> dict[str, Any]:
-    """Execute the full ingestion pipeline from source adapters to Databricks lakehouse."""
+    """Execute the full ingestion pipeline from source adapters to Postgres."""
     adapters_to_run = get_adapters_for_source(source)
 
     logger.info("Starting ingestion with sources %s...", source)
@@ -115,16 +115,16 @@ def run_ingestion_pipeline(
                     exc,
                 )
 
-    # 4. Upsert into Databricks
+    # 4. Upsert into Postgres
     persisted_count = 0
     if passed_items:
         try:
-            databricks_service.save_opportunities(passed_items)
+            postgres_service.save_opportunities(passed_items)
             persisted_count = len(passed_items)
-            logger.info("Successfully persisted %d opportunities into Databricks.", persisted_count)
+            logger.info("Successfully persisted %d opportunities into Postgres.", persisted_count)
         except Exception as exc:
-            logger.error("Failed to persist opportunities into Databricks: %s", exc)
-            raise IngestionServiceError(f"Databricks persistence failed: {exc}") from exc
+            logger.error("Failed to persist opportunities into Postgres: %s", exc)
+            raise IngestionServiceError(f"Postgres persistence failed: {exc}") from exc
 
     return {
         "processed_sources": processed_sources,

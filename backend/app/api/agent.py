@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import get_current_user
-from app.services.databricks_service import DatabricksServiceError
+from app.services.postgres_service import PostgresServiceError
 from app.services.echelon_agent_service import (
     AgentChatRequest,
     AgentChatResponse,
@@ -25,7 +25,7 @@ async def chat_with_agent(
     """Conversational endpoint for Echelon Agent.
 
     Receives a user message, processes it via Gemini with strict safety harness,
-    updates Databricks CareerPreferences if new context is learned, and returns
+    updates Postgres CareerPreferences if new context is learned, and returns
     the assistant's reply.
     """
     uid = current_user.get("uid")
@@ -44,7 +44,7 @@ async def chat_with_agent(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except (DatabricksServiceError, GeminiServiceError) as e:
+    except (PostgresServiceError, GeminiServiceError) as e:
         logger.error("Provider failure in chat_with_agent for uid %s: %s", uid, e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

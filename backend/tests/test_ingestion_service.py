@@ -6,7 +6,7 @@ import pytest
 
 from app.ingestion.base import BaseSourceAdapter
 from app.models.opportunity import CareerTrackAffinity, Opportunity
-from app.services.databricks_service import DatabricksServiceError
+from app.services.postgres_service import PostgresServiceError
 from app.services.ingestion_service import IngestionServiceError, run_ingestion_pipeline
 
 
@@ -41,7 +41,7 @@ def _make_opp(
 
 class TestIngestionPipelineService:
     def test_run_ingestion_filters_and_persists(self):
-        """Valid tech opportunities pass filters, receive classification, and persist to Databricks."""
+        """Valid tech opportunities pass filters, receive classification, and persist to Postgres."""
         opp_valid_tech = _make_opp("tech-101", "Software Engineering Intern", "Acme Corp")
         opp_non_tech = _make_opp("mkt-202", "Marketing Intern", "Brand Corp")
         opp_low_quality = _make_opp("bad-303", "SE", "X")  # Too short title/org
@@ -51,7 +51,7 @@ class TestIngestionPipelineService:
 
         with (
             patch("app.services.gemini_service.classify_opportunity", return_value=mock_tracks) as mock_classify,
-            patch("app.services.databricks_service.save_opportunities") as mock_save,
+            patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
             results = run_ingestion_pipeline(source="simplify", strict_tech_only=True)
@@ -77,7 +77,7 @@ class TestIngestionPipelineService:
 
         with (
             patch("app.services.gemini_service.classify_opportunity", return_value=[]),
-            patch("app.services.databricks_service.save_opportunities") as mock_save,
+            patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
             results = run_ingestion_pipeline(source="simplify", strict_tech_only=False)
@@ -106,21 +106,21 @@ class TestIngestionPipelineService:
         assert results["total_fetched"] == 0
         assert "simplify" in results["failed_sources"]
 
-    def test_databricks_persistence_failure_raises(self):
-        """If Databricks persistence fails, IngestionServiceError is raised."""
+    def test_postgres_persistence_failure_raises(self):
+        """If Postgres persistence fails, IngestionServiceError is raised."""
         valid_opp = _make_opp("tech-555", "Cloud Systems Engineer", "TechCorp")
         adapter = MockAdapter([valid_opp])
 
         with (
             patch("app.services.gemini_service.classify_opportunity", return_value=[]),
             patch(
-                "app.services.databricks_service.save_opportunities",
-                side_effect=DatabricksServiceError("Warehouse unreachable"),
+                "app.services.postgres_service.save_opportunities",
+                side_effect=PostgresServiceError("Warehouse unreachable"),
             ),
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
             with pytest.raises(IngestionServiceError) as excinfo:
                 run_ingestion_pipeline(source="simplify", strict_tech_only=True)
 
-            assert "Databricks persistence failed" in str(excinfo.value)
+            assert "Postgres persistence failed" in str(excinfo.value)
 

@@ -25,7 +25,7 @@ async def get_recommendations(
     """Get personalized opportunity recommendations for a student.
 
     Pipeline:
-    1. Load student profile and career preferences from Databricks
+    1. Load student profile and career preferences from Postgres
     2. Filter via Eligibility Engine
     3. Heuristic retrieval (skills/tracks overlap)
     4. Rerank top candidates via Gemini
