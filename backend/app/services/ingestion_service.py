@@ -17,6 +17,9 @@ from app.services import postgres_service, gemini_service
 
 logger = logging.getLogger(__name__)
 
+# How many classified opportunities to upsert at a time.
+SAVE_BATCH_SIZE = 10
+
 # Known dummy/simulation IDs and placeholders that must never be written to Postgres
 _DISALLOWED_DUMMY_IDS = {"1", "2", "3", "dummy", "test-dummy", "mock-opp"}
 _DISALLOWED_DUMMY_ORGS = {"mockorg", "dummycorp", "testorganization"}
@@ -98,33 +101,33 @@ def run_ingestion_pipeline(
         passed_items = passed_items[:max_items]
         logger.info("Truncated to max_items=%d for processing.", max_items)
 
-    # 3. Enrich with Gemini classification if career tracks are missing
+    # 3. Classify with Gemini where career tracks are missing, and 4. upsert into Postgres.
+    # Saving every SAVE_BATCH_SIZE items means an interrupted run keeps what it already classified.
     classified_count = 0
-    for opp in passed_items:
-        if not opp.career_tracks:
-            try:
-                tracks = gemini_service.classify_opportunity(opp)
-                if tracks:
-                    opp.career_tracks = tracks
-                    classified_count += 1
-            except Exception as exc:
-                logger.warning(
-                    "Gemini classification skipped for %s (%s): %s",
-                    opp.id,
-                    opp.title,
-                    exc,
-                )
-
-    # 4. Upsert into Postgres
     persisted_count = 0
-    if passed_items:
+    for start in range(0, len(passed_items), SAVE_BATCH_SIZE):
+        batch = passed_items[start : start + SAVE_BATCH_SIZE]
+        for opp in batch:
+            if not opp.career_tracks:
+                try:
+                    tracks = gemini_service.classify_opportunity(opp)
+                    if tracks:
+                        opp.career_tracks = tracks
+                        classified_count += 1
+                except Exception as exc:
+                    logger.warning(
+                        "Gemini classification skipped for %s (%s): %s",
+                        opp.id,
+                        opp.title,
+                        exc,
+                    )
         try:
-            postgres_service.save_opportunities(passed_items)
-            persisted_count = len(passed_items)
-            logger.info("Successfully persisted %d opportunities into Postgres.", persisted_count)
+            postgres_service.save_opportunities(batch)
         except Exception as exc:
             logger.error("Failed to persist opportunities into Postgres: %s", exc)
             raise IngestionServiceError(f"Postgres persistence failed: {exc}") from exc
+        persisted_count += len(batch)
+        logger.info("Persisted %d/%d opportunities.", persisted_count, len(passed_items))
 
     return {
         "processed_sources": processed_sources,

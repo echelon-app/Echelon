@@ -83,6 +83,11 @@ class CareerTrackClassification(PydanticBaseModel):
     tracks: list[CareerTrackAffinity]
 
 
+# Classification is a small structured task; a lite model answers in about a second, where
+# gemini-3.8-flash can queue for minutes under high demand (measured 2026-12-06).
+CLASSIFICATION_MODEL = "gemini-3.5-flash-lite"
+
+
 def classify_opportunity(opportunity: Opportunity) -> list[CareerTrackAffinity]:
     """Classifies an opportunity into our internal taxonomy."""
     client = _get_client()
@@ -118,7 +123,7 @@ def classify_opportunity(opportunity: Opportunity) -> list[CareerTrackAffinity]:
 
     try:
         response = client.models.generate_content(
-            model="gemini-3.8-flash",
+            model=CLASSIFICATION_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",

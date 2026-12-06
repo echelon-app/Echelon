@@ -2,10 +2,10 @@
 
 Pulls live opportunities from the configured source adapter, filters them for quality
 and tech domain relevance, enriches them with Gemini career track classification,
-and upserts them into Databricks.
+and upserts them into Postgres.
 
 Usage:
-    uv run python backend/scripts/run_ingestion.py [--max-items 25] [--allow-non-tech]
+    uv run python scripts/run_ingestion.py [--source vt|simplify|all] [--max-items 25] [--allow-non-tech]
 """
 
 import argparse
@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 
 load_dotenv(_REPO_ROOT / ".env")
 
+from app.services import postgres_service
 from app.services.ingestion_service import IngestionServiceError, run_ingestion_pipeline
 
 logging.basicConfig(
@@ -35,7 +36,7 @@ logger = logging.getLogger("run_ingestion")
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run opportunity ingestion from source to Databricks."
+        description="Run opportunity ingestion from source to Postgres."
     )
     parser.add_argument(
         "--source",
@@ -75,6 +76,9 @@ def main() -> None:
     except Exception as exc:
         logger.exception("Unexpected error during ingestion: %s", exc)
         sys.exit(1)
+    finally:
+        # Without this, interpreter shutdown waits ~5s per pool thread and logs warnings.
+        postgres_service.close_pool()
 
 
 if __name__ == "__main__":

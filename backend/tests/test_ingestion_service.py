@@ -124,3 +124,43 @@ class TestIngestionPipelineService:
 
             assert "Postgres persistence failed" in str(excinfo.value)
 
+
+
+class TestIncrementalPersistence:
+    @staticmethod
+    def _tech_opps(n: int) -> list[Opportunity]:
+        return [
+            _make_opp(f"tech-{i}", "Software Engineering Intern", f"Company {i}",
+                      apply_url=f"https://example.com/apply/{i}")
+            for i in range(n)
+        ]
+
+    def test_saves_in_batches(self):
+        """Opportunities are upserted every SAVE_BATCH_SIZE items, not once at the end."""
+        adapter = MockAdapter(self._tech_opps(25))
+        with (
+            patch("app.services.gemini_service.classify_opportunity", return_value=[]),
+            patch("app.services.postgres_service.save_opportunities") as mock_save,
+            patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
+        ):
+            results = run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+
+        assert [len(c.args[0]) for c in mock_save.call_args_list] == [10, 10, 5]
+        assert results["total_persisted"] == 25
+
+    def test_failure_keeps_earlier_batches(self):
+        """A failed save raises, but batches saved before it stay saved and later ones aren't classified."""
+        adapter = MockAdapter(self._tech_opps(25))
+        with (
+            patch("app.services.gemini_service.classify_opportunity", return_value=[]) as mock_classify,
+            patch(
+                "app.services.postgres_service.save_opportunities",
+                side_effect=[None, PostgresServiceError("connection lost")],
+            ) as mock_save,
+            patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
+        ):
+            with pytest.raises(IngestionServiceError):
+                run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+
+        assert mock_save.call_count == 2
+        assert mock_classify.call_count == 20
