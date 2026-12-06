@@ -68,6 +68,9 @@ docker run --rm -d --name echelon-test-db -e POSTGRES_PASSWORD=test -p 5433:5432
 TEST_DATABASE_URL=postgresql://postgres:test@localhost:5433/postgres uv run pytest tests/test_postgres_service.py
 uv run python scripts/run_ingestion.py --source all --max-items 25   # scrape -> filter -> Gemini classify -> upsert (live providers)
 # --source defaults to vt, which yields only ~1 listing; `all` adds SimplifyJobs. Saves every 10 items.
+# Listings already stored with career tracks are not re-classified, so raising --max-items only spends
+# Gemini calls on new ones. Classification retries 429/503 (waiting Google's suggested delay); on a daily
+# quota error it saves the rest unclassified and says to re-run after midnight Pacific.
 # On Openship, run it from the api service's Terminal with nohup so a dropped session doesn't kill it:
 #   nohup .venv/bin/python scripts/run_ingestion.py --source all --max-items 25 > /tmp/ingest.log 2>&1 &
 ```

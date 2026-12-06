@@ -103,24 +103,47 @@ def run_ingestion_pipeline(
 
     # 3. Classify with Gemini where career tracks are missing, and 4. upsert into Postgres.
     # Saving every SAVE_BATCH_SIZE items means an interrupted run keeps what it already classified.
+    # Listings already stored with career tracks reuse them, so re-runs only spend Gemini quota on
+    # new or previously unclassified listings. If the daily quota runs out, the rest are saved
+    # unclassified and picked up by a later run.
     classified_count = 0
+    reused_count = 0
     persisted_count = 0
+    quota_exhausted = False
     for start in range(0, len(passed_items), SAVE_BATCH_SIZE):
         batch = passed_items[start : start + SAVE_BATCH_SIZE]
+        try:
+            stored = postgres_service.get_opportunities_by_ids([o.id for o in batch])
+        except Exception as exc:
+            logger.error("Failed to read existing opportunities from Postgres: %s", exc)
+            raise IngestionServiceError(f"Postgres lookup failed: {exc}") from exc
         for opp in batch:
-            if not opp.career_tracks:
-                try:
-                    tracks = gemini_service.classify_opportunity(opp)
-                    if tracks:
-                        opp.career_tracks = tracks
-                        classified_count += 1
-                except Exception as exc:
-                    logger.warning(
-                        "Gemini classification skipped for %s (%s): %s",
-                        opp.id,
-                        opp.title,
-                        exc,
-                    )
+            if opp.career_tracks:
+                continue
+            existing = stored.get(opp.id)
+            if existing is not None and existing.career_tracks:
+                opp.career_tracks = existing.career_tracks
+                reused_count += 1
+                continue
+            if quota_exhausted:
+                continue
+            try:
+                tracks = gemini_service.classify_opportunity(opp)
+                if tracks:
+                    opp.career_tracks = tracks
+                    classified_count += 1
+            except gemini_service.GeminiQuotaExhaustedError as exc:
+                quota_exhausted = True
+                logger.warning(
+                    "%s Saving the remaining listings unclassified; re-run after the quota resets.", exc
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Gemini classification skipped for %s (%s): %s",
+                    opp.id,
+                    opp.title,
+                    exc,
+                )
         try:
             postgres_service.save_opportunities(batch)
         except Exception as exc:
@@ -135,10 +158,13 @@ def run_ingestion_pipeline(
         "total_fetched": len(raw_items),
         "total_filtered": filtered_count,
         "total_classified": classified_count,
+        "total_reused": reused_count,
+        "quota_exhausted": quota_exhausted,
         "total_persisted": persisted_count,
         "fetched": len(raw_items),
         "filtered": len(passed_items),
         "classified": classified_count,
+        "reused": reused_count,
         "persisted": persisted_count,
     }
 

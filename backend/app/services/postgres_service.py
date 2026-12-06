@@ -343,6 +343,18 @@ def get_opportunity(opportunity_id: str) -> Optional[Opportunity]:
     return _row_to_opportunity(row) if row else None
 
 
+def get_opportunities_by_ids(opportunity_ids: list[str]) -> dict[str, Opportunity]:
+    """Return the stored opportunities among ``opportunity_ids``, keyed by ID (missing IDs are absent)."""
+    if not opportunity_ids:
+        return {}
+    with _connection() as conn:
+        rows = conn.execute(
+            f"SELECT {_OPP_SELECT_COLS} FROM opportunities o WHERE o.id = ANY(%s)",
+            (list(opportunity_ids),),
+        ).fetchall()
+    return {o.id: o for o in _rows_to_opportunities(rows)}
+
+
 def list_opportunities(limit: int = 100) -> list[Opportunity]:
     """Return up to ``limit`` opportunities, newest first."""
     with _connection() as conn:

@@ -129,3 +129,87 @@ def test_classification_uses_lite_model(mocker):
         gemini_service.classify_opportunity(opp)
 
     assert mock_client.models.generate_content.call_args.kwargs["model"] == "gemini-3.5-flash-lite"
+
+
+# ---------------------------------------------------------------------------
+# Retry on 429 / 503 and daily-quota handling
+# ---------------------------------------------------------------------------
+
+from google.genai import errors as genai_errors
+
+from app.services import gemini_service as _gs
+
+
+def _rate_limit_error(quota_id: str, retry_delay: str = "39s") -> genai_errors.ClientError:
+    return genai_errors.ClientError(429, {"error": {
+        "code": 429, "status": "RESOURCE_EXHAUSTED", "message": "quota",
+        "details": [
+            {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+             "violations": [{"quotaId": quota_id}]},
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_delay},
+        ],
+    }})
+
+
+def _classify_with(mocker, side_effect, sleeps: list | None = None):
+    from app.models.opportunity import Opportunity
+
+    mocker.patch(
+        "app.services.gemini_service.settings.google_api_key",
+        new=MagicMock(get_secret_value=lambda: "fake-key"),
+    )
+    sleep = mocker.patch(
+        "app.services.gemini_service.time.sleep",
+        side_effect=sleeps.append if sleeps is not None else None,
+    )
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = side_effect
+    opp = Opportunity(id="o1", title="SWE Intern", organization="Acme", opportunity_type="internship",
+                      description="Build things.", source_url="https://example.com")
+    with patch("app.services.gemini_service.genai.Client", return_value=mock_client):
+        return _gs.classify_opportunity(opp), mock_client, sleep
+
+
+def test_per_minute_429_waits_suggested_delay_then_succeeds(mocker):
+    ok = MagicMock()
+    ok.parsed.tracks = ["parsed"]
+    result, client_, sleep = _classify_with(
+        mocker, [_rate_limit_error("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), ok]
+    )
+    assert result == ["parsed"]
+    assert client_.models.generate_content.call_count == 2
+    sleep.assert_called_once_with(40.0)
+
+
+def test_daily_quota_429_raises_without_waiting(mocker):
+    sleeps: list[float] = []
+    with pytest.raises(_gs.GeminiQuotaExhaustedError):
+        _classify_with(
+            mocker, [_rate_limit_error("GenerateRequestsPerDayPerProjectPerModel-FreeTier")], sleeps
+        )
+    assert sleeps == []
+
+
+def test_503_without_retry_info_backs_off_exponentially(mocker):
+    unavailable = genai_errors.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "busy"}})
+    ok = MagicMock()
+    ok.parsed.tracks = ["parsed"]
+    result, _, sleep = _classify_with(mocker, [unavailable, unavailable, ok])
+    assert result == ["parsed"]
+    assert [c.args[0] for c in sleep.call_args_list] == [5.0, 10.0]
+
+
+def test_gives_up_after_max_retries(mocker):
+    err = _rate_limit_error("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", retry_delay="500s")
+    result, client_, sleep = _classify_with(mocker, [err] * 4)
+    assert result == []
+    assert client_.models.generate_content.call_count == 4
+    assert [c.args[0] for c in sleep.call_args_list] == [90.0, 90.0, 90.0]  # capped
+
+
+def test_non_retryable_error_is_not_retried(mocker):
+    bad = genai_errors.ClientError(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad"}})
+    result, client_, sleep = _classify_with(mocker, [bad])
+    assert result == []
+    assert client_.models.generate_content.call_count == 1
+    sleep.assert_not_called()
