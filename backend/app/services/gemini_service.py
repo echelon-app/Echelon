@@ -1,8 +1,9 @@
 import json
 import logging
+import time
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from app.core.config import settings
 from app.models.opportunity import CareerTrackAffinity, Opportunity
@@ -14,6 +15,68 @@ logger = logging.getLogger(__name__)
 
 class GeminiServiceError(Exception):
     pass
+
+
+class GeminiQuotaExhaustedError(GeminiServiceError):
+    """A daily Gemini quota is used up; retrying before it resets (midnight Pacific) won't help."""
+
+
+# Rate limited (429) and overloaded (503) responses are worth retrying.
+_RETRYABLE_CODES = {429, 503}
+_MAX_RETRY_DELAY_SECONDS = 90.0
+
+
+def _error_details(exc: errors.APIError) -> list[dict]:
+    try:
+        details = exc.details.get("error", {}).get("details", [])
+        return [d for d in details if isinstance(d, dict)]
+    except AttributeError:
+        return []
+
+
+def _is_daily_quota(exc: errors.APIError) -> bool:
+    """True when a 429 comes from a per-day quota rather than a per-minute one."""
+    for detail in _error_details(exc):
+        for violation in detail.get("violations", []) or []:
+            if "PerDay" in str(violation.get("quotaId", "")):
+                return True
+    return False
+
+
+def _retry_delay_seconds(exc: errors.APIError, attempt: int) -> float:
+    """Google's suggested delay (RetryInfo) plus a second, else exponential backoff; capped."""
+    for detail in _error_details(exc):
+        if str(detail.get("@type", "")).endswith("google.rpc.RetryInfo"):
+            try:
+                delay = float(str(detail.get("retryDelay", "")).rstrip("s")) + 1
+                return min(delay, _MAX_RETRY_DELAY_SECONDS)
+            except ValueError:
+                break
+    return min(5.0 * 2**attempt, _MAX_RETRY_DELAY_SECONDS)
+
+
+def _generate_with_retry(client: genai.Client, max_retries: int = 3, **kwargs):
+    """Call generate_content, waiting and retrying on 429/503.
+
+    Raises GeminiQuotaExhaustedError for daily quota errors instead of waiting.
+    Other errors, and the last retryable one, propagate unchanged.
+    """
+    for attempt in range(max_retries + 1):
+        try:
+            return client.models.generate_content(**kwargs)
+        except errors.APIError as exc:
+            if exc.code == 429 and _is_daily_quota(exc):
+                raise GeminiQuotaExhaustedError(
+                    f"Daily Gemini quota exhausted for {kwargs.get('model')}."
+                ) from exc
+            if exc.code not in _RETRYABLE_CODES or attempt == max_retries:
+                raise
+            delay = _retry_delay_seconds(exc, attempt)
+            logger.warning(
+                "Gemini %s for %s; retrying in %.0fs (attempt %d of %d).",
+                exc.code, kwargs.get("model"), delay, attempt + 1, max_retries,
+            )
+            time.sleep(delay)
 
 
 def _get_client() -> genai.Client:
@@ -122,7 +185,8 @@ def classify_opportunity(opportunity: Opportunity) -> list[CareerTrackAffinity]:
     """
 
     try:
-        response = client.models.generate_content(
+        response = _generate_with_retry(
+            client,
             model=CLASSIFICATION_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
@@ -133,6 +197,8 @@ def classify_opportunity(opportunity: Opportunity) -> list[CareerTrackAffinity]:
         if response.parsed and hasattr(response.parsed, "tracks"):
             return response.parsed.tracks
         return []
+    except GeminiQuotaExhaustedError:
+        raise
     except Exception as exc:
         logger.error(f"Classification failed: {exc}")
         return []

@@ -10,6 +10,13 @@ from app.services.postgres_service import PostgresServiceError
 from app.services.ingestion_service import IngestionServiceError, run_ingestion_pipeline
 
 
+@pytest.fixture(autouse=True)
+def no_stored_opportunities():
+    """By default nothing is stored yet, so every listing needs classification."""
+    with patch("app.services.postgres_service.get_opportunities_by_ids", return_value={}) as mock_lookup:
+        yield mock_lookup
+
+
 class MockAdapter(BaseSourceAdapter):
     def __init__(self, opportunities: list[Opportunity]):
         self._opps = opportunities
@@ -164,3 +171,55 @@ class TestIncrementalPersistence:
 
         assert mock_save.call_count == 2
         assert mock_classify.call_count == 20
+
+
+class TestQuotaAwareClassification:
+    def test_reuses_stored_career_tracks(self, no_stored_opportunities):
+        """Listings already stored with tracks are not sent to Gemini again."""
+        stored_tracks = [CareerTrackAffinity(track="ai_ml", weight=1.0)]
+        known = _make_opp("known-1", "Machine Learning Intern", "Known Co", apply_url="https://example.com/a/1")
+        new = _make_opp("new-1", "Software Engineering Intern", "New Co", apply_url="https://example.com/a/2")
+        no_stored_opportunities.return_value = {
+            "known-1": known.model_copy(update={"career_tracks": stored_tracks})
+        }
+        adapter = MockAdapter([known, new])
+        new_tracks = [CareerTrackAffinity(track="software_engineering", weight=1.0)]
+        with (
+            patch("app.services.gemini_service.classify_opportunity", return_value=new_tracks) as mock_classify,
+            patch("app.services.postgres_service.save_opportunities") as mock_save,
+            patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
+        ):
+            results = run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+
+        assert [c.args[0].id for c in mock_classify.call_args_list] == ["new-1"]
+        assert results["total_reused"] == 1
+        assert results["total_classified"] == 1
+        saved = {o.id: o.career_tracks for o in mock_save.call_args[0][0]}
+        assert saved == {"known-1": stored_tracks, "new-1": new_tracks}
+
+    def test_daily_quota_stops_classification_but_saves_everything(self):
+        """After a daily-quota error, remaining listings are saved unclassified without more Gemini calls."""
+        from app.services.gemini_service import GeminiQuotaExhaustedError
+
+        opps = [
+            _make_opp(f"tech-{i}", "Software Engineering Intern", f"Company {i}",
+                      apply_url=f"https://example.com/apply/{i}")
+            for i in range(5)
+        ]
+        tracks = [CareerTrackAffinity(track="software_engineering", weight=1.0)]
+        with (
+            patch(
+                "app.services.gemini_service.classify_opportunity",
+                side_effect=[tracks, GeminiQuotaExhaustedError("daily quota")],
+            ) as mock_classify,
+            patch("app.services.postgres_service.save_opportunities") as mock_save,
+            patch("app.services.ingestion_service.get_adapters_for_source",
+                  return_value=[("simplify", MockAdapter(opps))]),
+        ):
+            results = run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+
+        assert mock_classify.call_count == 2
+        assert results["quota_exhausted"] is True
+        assert results["total_classified"] == 1
+        assert results["total_persisted"] == 5
+        assert len(mock_save.call_args[0][0]) == 5

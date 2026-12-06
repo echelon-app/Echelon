@@ -69,7 +69,10 @@ def main() -> None:
         logger.info("  Fetched:     %d", results["fetched"])
         logger.info("  Passed:      %d", results["filtered"])
         logger.info("  Classified:  %d", results["classified"])
+        logger.info("  Reused:      %d (already classified)", results.get("reused", 0))
         logger.info("  Persisted:   %d", results["persisted"])
+        if results.get("quota_exhausted"):
+            logger.warning("Daily Gemini quota ran out; re-run after midnight Pacific to classify the rest.")
     except IngestionServiceError as err:
         logger.error("Ingestion pipeline failed: %s", err)
         sys.exit(1)

@@ -203,6 +203,13 @@ class TestOpportunities:
         assert len(postgres_service.get_active_opportunities(limit=1)) == 1
         assert {o.id for o in postgres_service.list_opportunities()} == {"a", "b", "c"}
 
+    def test_get_by_ids_returns_only_stored(self, db):
+        postgres_service.save_opportunities([_opportunity("a"), _opportunity("b")])
+        found = postgres_service.get_opportunities_by_ids(["a", "missing"])
+        assert set(found) == {"a"}
+        assert found["a"].career_tracks == [CareerTrackAffinity(track="research", weight=0.8)]
+        assert postgres_service.get_opportunities_by_ids([]) == {}
+
     def test_empty_batch_is_a_no_op(self, db):
         postgres_service.save_opportunities([])
         assert postgres_service.list_opportunities() == []
