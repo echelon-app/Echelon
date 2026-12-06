@@ -66,7 +66,10 @@ uv run pytest tests/test_swipes.py::test_name -v          # one test
 # Postgres integration tests (skipped unless TEST_DATABASE_URL is set; they WIPE that database):
 docker run --rm -d --name echelon-test-db -e POSTGRES_PASSWORD=test -p 5433:5432 postgres:16-alpine
 TEST_DATABASE_URL=postgresql://postgres:test@localhost:5433/postgres uv run pytest tests/test_postgres_service.py
-uv run python scripts/run_ingestion.py --max-items 25     # scrape -> filter -> Gemini classify -> upsert (live providers)
+uv run python scripts/run_ingestion.py --source all --max-items 25   # scrape -> filter -> Gemini classify -> upsert (live providers)
+# --source defaults to vt, which yields only ~1 listing; `all` adds SimplifyJobs. Saves every 10 items.
+# On Openship, run it from the api service's Terminal with nohup so a dropped session doesn't kill it:
+#   nohup .venv/bin/python scripts/run_ingestion.py --source all --max-items 25 > /tmp/ingest.log 2>&1 &
 ```
 
 No linter or formatter is configured. The iOS app opens in Xcode via `ios/EchelonTestRun/Echelon.xcodeproj` (scheme `EchelonTestRun`).
@@ -139,7 +142,7 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 | `DATABRICKS_SCHEMA` | Legacy, unused by the app | Schema name | Databricks workspace |
 | `GEMINI_API_KEY` | Optional | Fallback when `GOOGLE_API_KEY` is unset; read from the **shell env only** (see Gotchas) | Same key as `GOOGLE_API_KEY` |
 | `APP_NAME`, `DEBUG` | Optional | FastAPI title and debug flag (defaults `Echelon Backend`, `false`) | n/a |
-| `GEMINI_GENERATIVE_MODEL`, `GEMINI_EMBEDDING_MODEL`, `GEMINI_EMBEDDING_DIMENSION` | Optional, unused | Read into Settings but code hardcodes `gemini-3.8-flash` | n/a |
+| `GEMINI_GENERATIVE_MODEL`, `GEMINI_EMBEDDING_MODEL`, `GEMINI_EMBEDDING_DIMENSION` | Optional, unused | Read into Settings but unused: code hardcodes `gemini-3.8-flash`, and `gemini-3.5-flash-lite` for classification (`CLASSIFICATION_MODEL`) | n/a |
 | `DATABRICKS_HOST`, `DATABRICKS_AI_SEARCH_ENDPOINT`, `DATABRICKS_AI_SEARCH_INDEX` | Optional, unused | Read into Settings, never used (host comes from the profile) | n/a |
 
 ## Testing conventions

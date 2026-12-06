@@ -109,3 +109,23 @@ def test_gemini_returns_error_on_provider_failure(mocker):
     # Raw exception detail ("network error") must NOT appear in the response
     assert "network error" not in body["response"]
 
+
+
+def test_classification_uses_lite_model(mocker):
+    """Classification uses the fast lite model, not the default generative model."""
+    from app.models.opportunity import Opportunity
+    from app.services import gemini_service
+
+    mocker.patch(
+        "app.services.gemini_service.settings.google_api_key",
+        new=MagicMock(get_secret_value=lambda: "fake-key"),
+    )
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value.parsed = None
+    opp = Opportunity(id="o1", title="SWE Intern", organization="Acme", opportunity_type="internship",
+                      description="Build things.", source_url="https://example.com")
+
+    with patch("app.services.gemini_service.genai.Client", return_value=mock_client):
+        gemini_service.classify_opportunity(opp)
+
+    assert mock_client.models.generate_content.call_args.kwargs["model"] == "gemini-3.5-flash-lite"
