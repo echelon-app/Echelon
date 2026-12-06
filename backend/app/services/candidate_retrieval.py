@@ -1,9 +1,11 @@
 """Candidate Retrieval System.
 
-Pulls active opportunities and applies a heuristic scoring to find the top candidates
-for Gemini to rerank.
+Pulls active opportunities and scores them with deterministic heuristics (career-track
+affinity, skill overlap, interest overlap, eligibility). The scores and the matches behind
+them are kept, so the feed can be ranked and explained without Gemini.
 """
 
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.models.opportunity import Opportunity
@@ -26,18 +28,40 @@ def is_deadline_expired(deadline: str | None) -> bool:
         return False
 
 
+@dataclass
+class ScoredCandidate:
+    """An opportunity with its heuristic score and the profile matches that produced it."""
+
+    opportunity: Opportunity
+    score: float
+    eligibility_status: str
+    matched_tracks: list[str] = field(default_factory=list)
+    matched_skills: list[str] = field(default_factory=list)
+    matched_interests: list[str] = field(default_factory=list)
+
+
 def get_top_candidates(
     profile: StudentProfile,
     preferences: CareerPreferences,
     all_opportunities: list[Opportunity] = None,
     limit: int = 40,
 ) -> list[Opportunity]:
-    """Retrieves and scores top candidates based on deterministic heuristics."""
+    """Return the top-scoring opportunities (see ``score_candidates``)."""
+    return [c.opportunity for c in score_candidates(profile, preferences, all_opportunities, limit)]
+
+
+def score_candidates(
+    profile: StudentProfile,
+    preferences: CareerPreferences,
+    all_opportunities: list[Opportunity] = None,
+    limit: int = 40,
+) -> list[ScoredCandidate]:
+    """Score active, unexpired, not-ineligible opportunities; best first, newest first on ties."""
 
     if all_opportunities is None:
         all_opportunities = postgres_service.get_active_opportunities()
 
-    scored_candidates: list[tuple[float, Opportunity]] = []
+    scored_candidates: list[ScoredCandidate] = []
 
     # Heuristic weights
     TRACK_WEIGHT = 5.0
@@ -64,6 +88,7 @@ def get_top_candidates(
 
         # Track Overlap
         opp_tracks = [ct.track for ct in opp.career_tracks]
+        matched_tracks = [t for t in opp_tracks if t in preferred_tracks]
         for t in opp_tracks:
             if t in preferred_tracks:
                 # Add score proportional to the opportunity's affinity weight if available
@@ -73,24 +98,46 @@ def get_top_candidates(
                 )
                 score += TRACK_WEIGHT * affinity
 
-        # Skills Overlap
-        opp_skills = set([s.lower() for s in opp.skills])
-        overlap_skills = student_skills.intersection(opp_skills)
-        score += len(overlap_skills) * SKILL_WEIGHT
+        # Skills Overlap (keep the opportunity's own spelling for display)
+        matched_skills = _unique([s for s in opp.skills if s.lower() in student_skills])
+        score += len(matched_skills) * SKILL_WEIGHT
 
         # Interests Overlap
-        opp_interests = set([i.lower() for i in opp.interests])
-        overlap_interests = student_interests.intersection(opp_interests)
-        score += len(overlap_interests) * INTEREST_WEIGHT
+        matched_interests = _unique([i for i in opp.interests if i.lower() in student_interests])
+        score += len(matched_interests) * INTEREST_WEIGHT
 
         # Give a slight boost if eligibility is strictly ELIGIBLE rather than UNKNOWN
         if status == "ELIGIBLE":
             score += 1.0
 
-        scored_candidates.append((score, opp))
+        scored_candidates.append(
+            ScoredCandidate(
+                opportunity=opp,
+                score=score,
+                eligibility_status=status,
+                matched_tracks=matched_tracks,
+                matched_skills=matched_skills,
+                matched_interests=matched_interests,
+            )
+        )
 
-    # Sort by score descending
-    scored_candidates.sort(key=lambda x: x[0], reverse=True)
+    # Best score first; among equal scores, most recently seen listings first.
+    scored_candidates.sort(
+        key=lambda c: (
+            c.score,
+            c.opportunity.first_seen_at.timestamp() if c.opportunity.first_seen_at else 0.0,
+        ),
+        reverse=True,
+    )
+    return scored_candidates[:limit]
 
-    # Return top N candidates
-    return [opp for score, opp in scored_candidates[:limit]]
+
+def _unique(values: list[str]) -> list[str]:
+    """De-duplicate case-insensitively, keeping the first spelling and the original order."""
+    seen: set[str] = set()
+    result: list[str] = []
+    for v in values:
+        if v.lower() not in seen:
+            seen.add(v.lower())
+            result.append(v)
+    return result
