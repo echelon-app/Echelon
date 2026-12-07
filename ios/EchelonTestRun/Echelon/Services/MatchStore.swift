@@ -14,16 +14,12 @@ public final class MatchStore: ObservableObject {
     @Published public private(set) var chatHistories: [String: [ChatMessage]] = [:]
     @Published public private(set) var chatOpportunities: [String: OpportunityCard] = [:]
     
-    // Refresh & Rate Limiting State (Backend-authoritative with fallback)
-    @Published public private(set) var refreshesRemaining: Int = 3
-    @Published public private(set) var nextRefreshAvailableAt: Date? = nil
-    @Published public private(set) var canRefresh: Bool = true
-    
     private let notAppliedKey = "echelon_matches_not_applied"
     private let appliedKey = "echelon_matches_applied"
     private let passedKey = "echelon_passed_ids"
     private let profileKey = "echelon_student_profile"
-    private let refreshTimestampsKey = "echelon_refresh_timestamps"
+    /// Left over from the removed refresh limit; cleared so old installs don't keep it.
+    private let legacyRefreshTimestampsKey = "echelon_refresh_timestamps"
     private let chatHistoriesKey = "echelon_chat_histories"
     private let chatOpportunitiesKey = "echelon_chat_opportunities"
     
@@ -55,7 +51,7 @@ public final class MatchStore: ObservableObject {
         )
         
         loadPersistedState()
-        evaluateRateLimit()
+        UserDefaults.standard.removeObject(forKey: legacyRefreshTimestampsKey)
     }
     
     // MARK: - Matches & Swipe Interactions
@@ -192,43 +188,6 @@ public final class MatchStore: ObservableObject {
         }
     }
     
-    // MARK: - Rate Limiting Management
-    
-    public func updateRateLimit(canRefresh: Bool, refreshesRemaining: Int, nextRefreshAvailableAt: Date?) {
-        self.canRefresh = canRefresh
-        self.refreshesRemaining = refreshesRemaining
-        self.nextRefreshAvailableAt = nextRefreshAvailableAt
-    }
-    
-    public func recordManualRefresh() {
-        var timestamps = getRefreshTimestamps()
-        timestamps.append(Date())
-        UserDefaults.standard.set(timestamps.map { $0.timeIntervalSince1970 }, forKey: refreshTimestampsKey)
-        evaluateRateLimit()
-    }
-    
-    public func evaluateRateLimit() {
-        let oneHourAgo = Date().addingTimeInterval(-3600)
-        let timestamps = getRefreshTimestamps().filter { $0 > oneHourAgo }
-        UserDefaults.standard.set(timestamps.map { $0.timeIntervalSince1970 }, forKey: refreshTimestampsKey)
-        
-        let used = timestamps.count
-        let remaining = max(0, 3 - used)
-        self.refreshesRemaining = remaining
-        self.canRefresh = remaining > 0
-        
-        if remaining == 0, let oldest = timestamps.first {
-            self.nextRefreshAvailableAt = oldest.addingTimeInterval(3600)
-        } else {
-            self.nextRefreshAvailableAt = nil
-        }
-    }
-    
-    private func getRefreshTimestamps() -> [Date] {
-        let raw = UserDefaults.standard.array(forKey: refreshTimestampsKey) as? [Double] ?? []
-        return raw.map { Date(timeIntervalSince1970: $0) }
-    }
-    
     // MARK: - Profile Updates
     
     public func updateProfile(_ profile: StudentProfile) {
@@ -252,15 +211,12 @@ public final class MatchStore: ObservableObject {
         passedOpportunityIds.removeAll()
         chatHistories.removeAll()
         chatOpportunities.removeAll()
-        refreshesRemaining = 3
-        canRefresh = true
-        nextRefreshAvailableAt = nil
         
         UserDefaults.standard.removeObject(forKey: notAppliedKey)
         UserDefaults.standard.removeObject(forKey: appliedKey)
         UserDefaults.standard.removeObject(forKey: passedKey)
         UserDefaults.standard.removeObject(forKey: profileKey)
-        UserDefaults.standard.removeObject(forKey: refreshTimestampsKey)
+        UserDefaults.standard.removeObject(forKey: legacyRefreshTimestampsKey)
         UserDefaults.standard.removeObject(forKey: chatHistoriesKey)
         UserDefaults.standard.removeObject(forKey: chatOpportunitiesKey)
     }

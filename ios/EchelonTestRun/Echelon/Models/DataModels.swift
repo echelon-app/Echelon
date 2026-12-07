@@ -685,27 +685,9 @@ public struct OpportunityCard: Codable, Identifiable, Equatable, Hashable {
 
 public struct OpportunityBatch: Codable, Equatable {
     public let opportunities: [OpportunityCard]
-    public let canRefresh: Bool
-    public let refreshesRemaining: Int
-    public let nextRefreshAvailableAt: Date?
 
-    public enum CodingKeys: String, CodingKey {
-        case opportunities
-        case canRefresh = "can_refresh"
-        case refreshesRemaining = "refreshes_remaining"
-        case nextRefreshAvailableAt = "next_refresh_available_at"
-    }
-
-    public init(
-        opportunities: [OpportunityCard],
-        canRefresh: Bool = true,
-        refreshesRemaining: Int = 3,
-        nextRefreshAvailableAt: Date? = nil
-    ) {
+    public init(opportunities: [OpportunityCard]) {
         self.opportunities = opportunities
-        self.canRefresh = canRefresh
-        self.refreshesRemaining = refreshesRemaining
-        self.nextRefreshAvailableAt = nextRefreshAvailableAt
     }
 }
 

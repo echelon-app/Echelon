@@ -58,6 +58,13 @@ def _make_sample_opp(opp_id: str, title: str, active: bool = True) -> Opportunit
 
 
 @pytest.fixture(autouse=True)
+def no_swipes():
+    """No swipes recorded unless a test sets some."""
+    with patch("app.services.postgres_service.get_swiped_opportunity_ids", return_value=set()) as m:
+        yield m
+
+
+@pytest.fixture(autouse=True)
 def no_vectors():
     """Vector matching off unless a test opts in: the feed uses heuristic ranking."""
     with patch("app.services.recommendation_service._listing_similarities", return_value=None) as m:
@@ -301,3 +308,35 @@ class TestDeterministicFeed:
         scores = [display_score(x) for x in (0, 1, 3, 5, 8, 50)]
         assert scores == sorted(scores)
         assert scores[0] == 0 and scores[-1] <= 100
+
+
+class TestSwipedExclusion:
+    def _feed(self, opps, swiped):
+        with (
+            patch("app.services.postgres_service.get_student_profile", return_value=_make_sample_student()),
+            patch("app.services.postgres_service.get_career_preferences", return_value=_make_sample_prefs()),
+            patch("app.services.postgres_service.get_active_opportunities", return_value=opps),
+            patch("app.services.postgres_service.get_swiped_opportunity_ids", return_value=swiped),
+        ):
+            return get_recommendations("user-swiped", limit=7)
+
+    def test_swiped_listings_never_come_back(self):
+        opps = [_make_sample_opp(f"opp-{i}", f"Intern {i}") for i in range(10)]
+        resp = self._feed(opps, {"opp-0", "opp-3", "opp-7"})
+        ids = {item.opportunity.id for item in resp.opportunities}
+        assert len(ids) == 7
+        assert ids.isdisjoint({"opp-0", "opp-3", "opp-7"})
+
+    def test_everything_swiped_means_empty_feed(self):
+        opps = [_make_sample_opp(f"opp-{i}", f"Intern {i}") for i in range(3)]
+        assert self._feed(opps, {"opp-0", "opp-1", "opp-2"}).opportunities == []
+
+    def test_swipe_lookup_failure_does_not_break_the_feed(self):
+        opps = [_make_sample_opp("opp-1", "Intern")]
+        with (
+            patch("app.services.postgres_service.get_student_profile", return_value=_make_sample_student()),
+            patch("app.services.postgres_service.get_career_preferences", return_value=None),
+            patch("app.services.postgres_service.get_active_opportunities", return_value=opps),
+            patch("app.services.postgres_service.get_swiped_opportunity_ids", side_effect=RuntimeError("db")),
+        ):
+            assert len(get_recommendations("user-x").opportunities) == 1

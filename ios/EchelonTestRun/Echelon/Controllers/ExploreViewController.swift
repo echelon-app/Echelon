@@ -25,7 +25,7 @@ class ExploreViewController: UIViewController, OpportunityCardDelegate {
     private let refreshButton = UIButton(type: .system)
     private let loadingIndicator = UIActivityIndicatorView(style: .large)
     
-    // Batching & Rate Limiting (Batches of exactly 7)
+    // Batching (batches of 7)
     private let batchSize = 7
     private var isLoadingBatch = false
     
@@ -38,7 +38,6 @@ class ExploreViewController: UIViewController, OpportunityCardDelegate {
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        MatchStore.shared.evaluateRateLimit()
         if batchOpportunities.isEmpty && cardViews.isEmpty && !isLoadingBatch {
             fetchBatch(isRefresh: false)
         } else {
@@ -203,14 +202,6 @@ class ExploreViewController: UIViewController, OpportunityCardDelegate {
     private func fetchBatch(isRefresh: Bool) {
         guard !isLoadingBatch else { return }
         
-        if isRefresh {
-            MatchStore.shared.evaluateRateLimit()
-            guard MatchStore.shared.canRefresh else {
-                updateBatchCompleteStateIfNeeded()
-                return
-            }
-        }
-        
         isLoadingBatch = true
         statusContainerView.isHidden = true
         cardDeckContainer.isHidden = true
@@ -337,48 +328,25 @@ class ExploreViewController: UIViewController, OpportunityCardDelegate {
         countLabel.text = "\(remaining) left in batch"
     }
     
-    // MARK: - End-of-Batch & Rate Limit State
+    // MARK: - End-of-Batch State
     private func updateBatchCompleteStateIfNeeded() {
         guard batchOpportunities.isEmpty && cardViews.isEmpty && !isLoadingBatch else { return }
         
         cardDeckContainer.isHidden = true
         statusContainerView.isHidden = false
         countLabel.text = "Batch complete"
-        
-        MatchStore.shared.evaluateRateLimit()
-        let canRefresh = MatchStore.shared.canRefresh
-        let refreshesRemaining = MatchStore.shared.refreshesRemaining
-        
-        if canRefresh {
-            statusIconLabel.text = "🎉"
-            statusTitleLabel.text = "Batch Complete"
-            statusSubtitleLabel.text = "You've reviewed all 7 opportunities in this batch. Tap below to fetch your next set."
-            refreshInfoLabel.text = "\(refreshesRemaining) refresh\(refreshesRemaining == 1 ? "" : "es") remaining this hour"
-            refreshInfoLabel.textColor = AppTheme.Colors.cyan
-            
-            refreshButton.isEnabled = true
-            refreshButton.setTitle("Refresh Opportunities", for: .normal)
-            refreshButton.backgroundColor = AppTheme.Colors.blue
-            refreshButton.alpha = 1.0
-        } else {
-            statusIconLabel.text = "⏳"
-            statusTitleLabel.text = "All Refreshes Used"
-            
-            var minutesText = "30"
-            if let nextDate = MatchStore.shared.nextRefreshAvailableAt {
-                let diffMin = max(1, Int(nextDate.timeIntervalSinceNow / 60))
-                minutesText = "\(diffMin)"
-            }
-            
-            statusSubtitleLabel.text = "You've used all 3 refreshes for now.\nMore opportunities will be available in \(minutesText) minutes."
-            refreshInfoLabel.text = "Rate limit: 3 refreshes / hour"
-            refreshInfoLabel.textColor = AppTheme.Colors.orange
-            
-            refreshButton.isEnabled = false
-            refreshButton.setTitle("Rate Limited", for: .normal)
-            refreshButton.backgroundColor = AppTheme.Colors.glass
-            refreshButton.alpha = 0.55
-        }
+
+        // No refresh limit: students can load the next batch whenever they like. When nothing new
+        // is left, the next load shows the "all caught up" state instead.
+        statusIconLabel.text = "🎉"
+        statusTitleLabel.text = "Batch Complete"
+        statusSubtitleLabel.text = "You've gone through this batch. Tap below for your next set."
+        refreshInfoLabel.text = ""
+
+        refreshButton.isEnabled = true
+        refreshButton.setTitle("Load More", for: .normal)
+        refreshButton.backgroundColor = AppTheme.Colors.blue
+        refreshButton.alpha = 1.0
     }
     
     private func showEmptyState() {

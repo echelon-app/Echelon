@@ -127,8 +127,8 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
    `candidate_retrieval.listing_similarities` takes cosine similarity against all embedded active listings, held
    in an in-memory matrix that reloads only when `get_opportunity_embeddings_version` changes. Any failure, an
    empty profile, or no embedded listings falls back to heuristic-only ranking.
-3. `candidate_retrieval.score_candidates(limit=30, similarities=...)`: active opportunities, minus expired deadlines and
-   `INELIGIBLE` ones, scored on career-track affinity, skill overlap and interest overlap. With similarities, ranks by
+3. `candidate_retrieval.score_candidates(limit=30, similarities=..., exclude_ids=swiped)`: active opportunities, minus
+   ones the student already swiped, expired deadlines and `INELIGIBLE` ones, scored on career-track affinity, skill overlap and interest overlap. With similarities, ranks by
    `match_value` = similarity + heuristic nudge (0.01/point, capped at 0.05); unembedded listings go last. Ties: newest
    `first_seen_at` first. Returns `ScoredCandidate`s that keep the matched tracks, skills, interests and similarity.
 4. By default (`GEMINI_RERANK_ENABLED` unset/false) there are no generation calls: `explain_candidate` turns each
@@ -215,8 +215,9 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 - Gemini rerank is off by default (`GEMINI_RERANK_ENABLED`). Keep feeds working with zero Gemini calls.
 - `POST /api/opportunities/{id}/apply` is called by iOS but not implemented yet.
 - App Store launch work (Sign in with Apple, deployment, privacy manifest) is tracked in `AUTH_AND_DEPLOYMENT_ROADMAP.md`.
-- The 3-refreshes-per-hour limit is dropped. The feed hides already-swiped cards and shows a "caught up" state;
-  only a basic per-user API rate limit stays. Don't implement `is_refresh` or refresh counting.
+- No refresh limit (removed from iOS too). The backend excludes every listing the student has swiped (either
+  direction, `postgres_service.get_swiped_opportunity_ids`), so each load brings new cards; the app shows "Load More"
+  after a batch and "all caught up" when nothing is left. A basic per-user API rate limit is still to do.
 - Onboarding is resume-first (3 steps: upload → review → preferences). `POST /api/profile/parse` returns a
   `ParsedResume` for review and never saves; the app saves the reviewed profile with `POST /api/profile` (major and
   graduation year required). If parsing fails (503 when Gemini is busy or out of quota) or there's no resume, the

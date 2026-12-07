@@ -76,11 +76,13 @@ def score_candidates(
     all_opportunities: list[Opportunity] = None,
     limit: int = 40,
     similarities: dict[str, float] | None = None,
+    exclude_ids: set[str] | None = None,
 ) -> list[ScoredCandidate]:
     """Score active, unexpired, not-ineligible opportunities; best first, newest first on ties.
 
     With ``similarities`` (listing id -> cosine similarity to the student), listings are ranked
     by ``match_value``; listings without an embedding come after them, by heuristic score.
+    Listings in ``exclude_ids`` (e.g. already swiped) are skipped.
     """
 
     if all_opportunities is None:
@@ -100,6 +102,8 @@ def score_candidates(
     preferred_tracks = set([ct.track for ct in preferences.career_tracks])
 
     for opp in all_opportunities:
+        if exclude_ids and opp.id in exclude_ids:
+            continue
         if is_deadline_expired(opp.deadline):
             continue
 

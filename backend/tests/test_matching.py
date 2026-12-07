@@ -246,6 +246,7 @@ class TestFeedWithVectors:
             patch("app.services.postgres_service.get_active_opportunities", return_value=opps),
             patch("app.services.recommendation_service._listing_similarities",
                   return_value={"close": 0.66, "far": 0.52}),
+            patch("app.services.postgres_service.get_swiped_opportunity_ids", return_value=set()),
             patch("app.services.gemini_service.rerank_opportunities") as rerank,
         ):
             resp = recommendation_service.get_recommendations("uid")
