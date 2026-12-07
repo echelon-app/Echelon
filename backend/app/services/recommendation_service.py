@@ -1,12 +1,16 @@
 """Master orchestrator for the recommendation engine."""
 
 import logging
+import math
 
+from app.core.config import settings
 from app.models.recommendation import (
     CareerPreferences,
+    RecommendationResponseItem,
     RecommendationsResponse,
 )
 from app.services import candidate_retrieval, postgres_service, gemini_service
+from app.services.candidate_retrieval import ScoredCandidate
 from app.services.eligibility_engine import evaluate_eligibility
 
 logger = logging.getLogger(__name__)
@@ -35,17 +39,19 @@ def get_recommendations(uid: str, limit: int = 10) -> RecommendationsResponse:
         # Default empty preferences if none exist yet
         preferences = CareerPreferences()
 
-    # 2. Heuristic Retrieval (fast pass)
-    # We fetch more than we need so Gemini has room to rerank
-    candidates = candidate_retrieval.get_top_candidates(profile, preferences, limit=30)
+    # 2. Heuristic retrieval. 30 candidates leaves room for Gemini to rerank when it's enabled.
+    candidates = candidate_retrieval.score_candidates(profile, preferences, limit=30)
 
     if not candidates:
         return RecommendationsResponse(student_id=uid, opportunities=[])
 
-    # 3. LLM Reranking (slow pass)
-    reranked_items = gemini_service.rerank_opportunities(
-        profile, preferences, candidates
-    )
+    # 3. Rank and explain: deterministic by default (no Gemini calls), Gemini when enabled.
+    if settings.gemini_rerank_enabled:
+        reranked_items = gemini_service.rerank_opportunities(
+            profile, preferences, [c.opportunity for c in candidates]
+        )
+    else:
+        reranked_items = [explain_candidate(c) for c in candidates]
 
     # 4. Attach eligibility notes explicitly
     for item in reranked_items:
@@ -57,3 +63,58 @@ def get_recommendations(uid: str, limit: int = 10) -> RecommendationsResponse:
     final_items = reranked_items[:limit]
 
     return RecommendationsResponse(student_id=uid, opportunities=final_items)
+
+
+# ---------------------------------------------------------------------------
+# Deterministic explanations (used when Gemini reranking is off)
+# ---------------------------------------------------------------------------
+
+# Maps the unbounded heuristic score onto 0-100 for the "N% match" badge. Monotonic, so the
+# displayed order matches the ranking: score 1 -> 22, 3 -> 53, 5 -> 71, 8 -> 86.
+_SCORE_SCALE = 4.0
+_MAX_LISTED = 3
+
+
+def display_score(raw_score: float) -> int:
+    return round(100 * (1 - math.exp(-max(raw_score, 0.0) / _SCORE_SCALE)))
+
+
+def _humanize_track(track: str) -> str:
+    return track.replace("_", " ")
+
+
+def _listed(values: list[str]) -> str:
+    return ", ".join(values[:_MAX_LISTED])
+
+
+def explain_candidate(candidate: ScoredCandidate) -> RecommendationResponseItem:
+    """Build a feed item from real profile matches only; never invents reasons."""
+    opp = candidate.opportunity
+    reasons: list[str] = []
+    traits: list[str] = []
+    if candidate.matched_tracks:
+        traits.append("career_tracks")
+        reasons.append(
+            f"Fits your career focus: {_listed([_humanize_track(t) for t in candidate.matched_tracks])}."
+        )
+    if candidate.matched_skills:
+        traits.append("skills")
+        reasons.append(f"Uses your skills: {_listed(candidate.matched_skills)}.")
+    if candidate.matched_interests:
+        traits.append("interests")
+        reasons.append(f"Matches your interests: {_listed(candidate.matched_interests)}.")
+    if not reasons:
+        reasons.append(f"Open {opp.opportunity_type} at {opp.organization}.")
+
+    matched = {s.lower() for s in candidate.matched_skills}
+    gaps = [s for s in opp.skills if s.lower() not in matched][:_MAX_LISTED]
+
+    return RecommendationResponseItem(
+        opportunity=opp,
+        score=display_score(candidate.score),
+        match_reason=" ".join(reasons),
+        matched_traits=traits,
+        gaps=gaps,
+        career_track_fit=candidate.matched_tracks,
+        eligibility_status=candidate.eligibility_status,
+    )

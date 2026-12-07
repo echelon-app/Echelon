@@ -57,8 +57,14 @@ def _make_sample_opp(opp_id: str, title: str, active: bool = True) -> Opportunit
     )
 
 
+@pytest.fixture
+def rerank_on(monkeypatch):
+    """Enable the optional Gemini rerank path (off by default)."""
+    monkeypatch.setattr("app.services.recommendation_service.settings.gemini_rerank_enabled", True)
+
+
 class TestRecommendationServiceOrchestration:
-    def test_full_pipeline_success(self):
+    def test_full_pipeline_success(self, rerank_on):
         """Recommendation workflow correctly chains Postgres, heuristics, and Gemini."""
         student = _make_sample_student("user-abc")
         prefs = _make_sample_prefs()
@@ -147,7 +153,7 @@ class TestRecommendationServiceOrchestration:
 
 
 class TestRecommendationAPIRoute:
-    def test_get_recommendations_endpoint(self):
+    def test_get_recommendations_endpoint(self, rerank_on):
         """GET /api/opportunities/recommendations derives UID from auth token."""
         student = _make_sample_student("firebase-uid-999")
         opp = _make_sample_opp("opp-endpoint", "AI Research Co-op")
@@ -222,3 +228,69 @@ class TestRecommendationAPIRoute:
         assert response.status_code == 500
         assert "Failed to generate recommendations." in response.json()["detail"]
         assert "Internal DB failure" not in response.json()["detail"]
+
+
+class TestDeterministicFeed:
+    """Default path: no Gemini calls; scores and reasons come only from real profile matches."""
+
+    def _run(self, student, prefs, opps):
+        with (
+            patch("app.services.postgres_service.get_student_profile", return_value=student),
+            patch("app.services.postgres_service.get_career_preferences", return_value=prefs),
+            patch("app.services.postgres_service.get_active_opportunities", return_value=opps),
+            patch("app.services.gemini_service.rerank_opportunities") as mock_gemini,
+        ):
+            resp = get_recommendations("user-det", limit=10)
+        mock_gemini.assert_not_called()
+        return resp
+
+    def test_reranking_is_off_by_default(self):
+        from app.core.config import Settings
+
+        assert Settings().gemini_rerank_enabled is False
+
+    def test_explains_with_real_matches(self):
+        opp = _make_sample_opp("opp-1", "Systems Intern").model_copy(
+            update={"skills": ["Python", "Linux", "Kubernetes"]}
+        )
+        resp = self._run(_make_sample_student(), _make_sample_prefs(), [opp])
+
+        item = resp.opportunities[0]
+        assert item.match_reason == (
+            "Fits your career focus: software engineering. "
+            "Uses your skills: Python, Linux. "
+            "Matches your interests: Software Systems."
+        )
+        assert item.matched_traits == ["career_tracks", "skills", "interests"]
+        assert item.career_track_fit == ["software_engineering"]
+        assert item.gaps == ["Kubernetes"]
+        assert 0 < item.score <= 100
+
+    def test_no_matches_gives_factual_fallback(self):
+        opp = Opportunity(
+            id="opp-x", title="Barista", organization="Campus Cafe", opportunity_type="job",
+            description="Make coffee.", source_url="https://example.com",
+        )
+        resp = self._run(_make_sample_student(), CareerPreferences(), [opp])
+
+        item = resp.opportunities[0]
+        assert item.match_reason == "Open job at Campus Cafe."
+        assert item.matched_traits == []
+        assert item.career_track_fit == []
+
+    def test_scores_follow_ranking_order(self):
+        strong = _make_sample_opp("strong", "Systems Intern")
+        weak = _make_sample_opp("weak", "Other Intern").model_copy(
+            update={"skills": [], "interests": [], "career_tracks": []}
+        )
+        resp = self._run(_make_sample_student(), _make_sample_prefs(), [weak, strong])
+
+        assert [i.opportunity.id for i in resp.opportunities] == ["strong", "weak"]
+        assert resp.opportunities[0].score > resp.opportunities[1].score
+
+    def test_display_score_is_monotonic_and_bounded(self):
+        from app.services.recommendation_service import display_score
+
+        scores = [display_score(x) for x in (0, 1, 3, 5, 8, 50)]
+        assert scores == sorted(scores)
+        assert scores[0] == 0 and scores[-1] <= 100

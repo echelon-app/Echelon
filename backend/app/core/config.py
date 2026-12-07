@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     gemini_generative_model: str = "gemini-3.8-flash"
     gemini_embedding_model: str = "gemini-embedding-2"
     gemini_embedding_dimension: int = 768
+    # Gemini reranking of the feed (one gemini-3.8-flash call per feed load). Off by default:
+    # feeds are ranked and explained deterministically from the student's profile.
+    gemini_rerank_enabled: bool = False
 
     # Firebase Authentication
     firebase_credentials_path: str | None = None

@@ -111,9 +111,14 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
 
 `recommendation_service.get_recommendations`:
 1. Load `StudentProfile` and `CareerPreferences`. Missing profile → `StudentProfileNotFoundError` (404); missing preferences → defaults.
-2. `candidate_retrieval.get_top_candidates(limit=30)`: active opportunities, minus expired deadlines and `INELIGIBLE`
-   ones, scored on career-track affinity, skill overlap and interest overlap.
-3. `gemini_service.rerank_opportunities` reranks and writes explanations (always called today).
+2. `candidate_retrieval.score_candidates(limit=30)`: active opportunities, minus expired deadlines and `INELIGIBLE`
+   ones, scored on career-track affinity, skill overlap and interest overlap (ties: newest `first_seen_at` first).
+   Returns `ScoredCandidate`s that keep the matched tracks, skills and interests.
+3. By default (`GEMINI_RERANK_ENABLED` unset/false) there are no Gemini calls: `explain_candidate` turns each
+   `ScoredCandidate` into a card. `score` maps the heuristic score to 0-100 (monotonic, so it matches the order);
+   `match_reason`, `matched_traits`, `career_track_fit` and `gaps` come only from real profile/listing matches.
+   With `GEMINI_RERANK_ENABLED=true`, `gemini_service.rerank_opportunities` reranks and writes explanations instead
+   (one `gemini-3.8-flash` call per feed load).
 4. Re-attach eligibility status and notes, truncate to `limit`.
 
 Agent chat (`POST /api/agent/chat`) loads context, calls `gemini_service.chat_agent`, and persists any
@@ -144,6 +149,7 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 | `DATABRICKS_CATALOG` | Legacy, unused by the app | Unity Catalog name | Databricks workspace |
 | `DATABRICKS_SCHEMA` | Legacy, unused by the app | Schema name | Databricks workspace |
 | `GEMINI_API_KEY` | Optional | Fallback when `GOOGLE_API_KEY` is unset; read from the **shell env only** (see Gotchas) | Same key as `GOOGLE_API_KEY` |
+| `GEMINI_RERANK_ENABLED` | Optional | `true` turns on Gemini reranking of the feed (default off; costs one Gemini call per feed load) | n/a |
 | `APP_NAME`, `DEBUG` | Optional | FastAPI title and debug flag (defaults `Echelon Backend`, `false`) | n/a |
 | `GEMINI_GENERATIVE_MODEL`, `GEMINI_EMBEDDING_MODEL`, `GEMINI_EMBEDDING_DIMENSION` | Optional, unused | Read into Settings but unused: code hardcodes `gemini-3.8-flash`, and `gemini-3.5-flash-lite` for classification (`CLASSIFICATION_MODEL`) | n/a |
 | `DATABRICKS_HOST`, `DATABRICKS_AI_SEARCH_ENDPOINT`, `DATABRICKS_AI_SEARCH_INDEX` | Optional, unused | Read into Settings, never used (host comes from the profile) | n/a |
@@ -179,7 +185,7 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 - The sample cards and demo login are gone. The feed shows an empty ("all caught up") or error state instead;
   never add sample or placeholder opportunities back.
 - Career tracks move from 14 tech-only tracks (`gemini_service.classify_opportunity`) to an all-majors taxonomy.
-- Gemini rerank is going off by default. Feeds must work with zero Gemini calls.
+- Gemini rerank is off by default (`GEMINI_RERANK_ENABLED`). Keep feeds working with zero Gemini calls.
 - `POST /api/opportunities/{id}/apply` is called by iOS but not implemented yet.
 - App Store launch work (Sign in with Apple, deployment, privacy manifest) is tracked in `AUTH_AND_DEPLOYMENT_ROADMAP.md`.
 - The 3-refreshes-per-hour limit is dropped. The feed hides already-swiped cards and shows a "caught up" state;

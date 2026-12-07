@@ -146,3 +146,25 @@ class TestCandidateRetrieval:
         assert "opp-unknown" in candidate_ids
         assert "opp-expired" not in candidate_ids
 
+
+
+def test_equal_scores_put_newest_listing_first():
+    """With no profile matches (all scores equal), recently seen listings come first."""
+    from datetime import datetime, timezone
+
+    from app.models.opportunity import Opportunity
+    from app.models.recommendation import CareerPreferences
+    from app.models.student import StudentProfile
+    from app.services.candidate_retrieval import score_candidates
+
+    def opp(opp_id, day):
+        return Opportunity(
+            id=opp_id, title="Intern", organization="Org", opportunity_type="internship",
+            description="d", source_url="https://example.com",
+            first_seen_at=datetime(2026, 12, day, tzinfo=timezone.utc) if day else None,
+        )
+
+    ranked = score_candidates(
+        StudentProfile(), CareerPreferences(), [opp("old", 1), opp("unknown", None), opp("new", 5)]
+    )
+    assert [c.opportunity.id for c in ranked] == ["new", "old", "unknown"]
