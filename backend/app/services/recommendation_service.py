@@ -42,9 +42,10 @@ def get_recommendations(uid: str, limit: int = 10) -> RecommendationsResponse:
 
     # 2. Retrieval: filter, then rank by embedding similarity when available, else by heuristic.
     # 30 candidates leaves room for Gemini to rerank when it's enabled.
+    # Never show a listing the student already swiped, so each feed load brings new cards.
     similarities = _listing_similarities(uid, profile)
     candidates = candidate_retrieval.score_candidates(
-        profile, preferences, limit=30, similarities=similarities
+        profile, preferences, limit=30, similarities=similarities, exclude_ids=_swiped_ids(uid)
     )
 
     if not candidates:
@@ -82,6 +83,15 @@ _MAX_LISTED = 3
 
 def display_score(raw_score: float) -> int:
     return round(100 * (1 - math.exp(-max(raw_score, 0.0) / _SCORE_SCALE)))
+
+
+def _swiped_ids(uid: str) -> set[str]:
+    """Listings the student already swiped; on failure, none (the app also hides swiped cards)."""
+    try:
+        return postgres_service.get_swiped_opportunity_ids(uid)
+    except Exception as exc:
+        logger.warning("Could not load swipes for %s; not excluding any: %s", uid, exc)
+        return set()
 
 
 def _listing_similarities(uid: str, profile: StudentProfile) -> dict[str, float] | None:

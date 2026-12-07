@@ -136,6 +136,9 @@ Requires: `Authorization: Bearer <Firebase ID Token>`
 Query parameters:
 - `limit` (optional integer, default: `10`, min: `1`, max: `50`): Maximum number of recommendations to return.
 
+Listings the student has already swiped (left or right) are never returned, so repeated calls bring new
+cards until none are left (then `opportunities` is empty).
+
 Response: `RecommendationsResponse`
 ```json
 {

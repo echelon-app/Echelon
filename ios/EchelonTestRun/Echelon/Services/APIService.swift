@@ -125,11 +125,9 @@ public final class APIService {
     }
     
     // MARK: - Opportunity Batch Recommendations (Batches of 7)
+    /// The next batch of cards. The backend never returns listings the student already swiped;
+    /// the local filter below also hides anything swiped on this device. There is no refresh limit.
     public func getOpportunityBatch(studentId: String, limit: Int = 7, isRefresh: Bool = false) async throws -> OpportunityBatch {
-        await MainActor.run {
-            MatchStore.shared.evaluateRateLimit()
-        }
-        
         var fetchedCards: [OpportunityCard] = []
         
         do {
@@ -168,20 +166,7 @@ public final class APIService {
             return Array(unswiped.prefix(limit))
         }
         
-        if isRefresh && !validCards.isEmpty {
-            await MainActor.run {
-                MatchStore.shared.recordManualRefresh()
-            }
-        }
-        
-        return await MainActor.run {
-            OpportunityBatch(
-                opportunities: validCards,
-                canRefresh: MatchStore.shared.canRefresh,
-                refreshesRemaining: MatchStore.shared.refreshesRemaining,
-                nextRefreshAvailableAt: MatchStore.shared.nextRefreshAvailableAt
-            )
-        }
+        return OpportunityBatch(opportunities: validCards)
     }
     
     public func getRecommendations(studentId: String, limit: Int = 7) async throws -> [OpportunityCard] {

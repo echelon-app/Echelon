@@ -225,6 +225,14 @@ class TestSwipesAndSaved:
             rows = conn.execute("SELECT direction FROM swipes").fetchall()
         assert rows == [("left",)]
 
+    def test_swiped_ids_cover_both_directions_per_student(self, db):
+        postgres_service.save_opportunities([_opportunity("a"), _opportunity("b"), _opportunity("c")])
+        postgres_service.save_swipe("uid-1", "a", "right")
+        postgres_service.save_swipe("uid-1", "b", "left")
+        postgres_service.save_swipe("uid-2", "c", "right")
+        assert postgres_service.get_swiped_opportunity_ids("uid-1") == {"a", "b"}
+        assert postgres_service.get_swiped_opportunity_ids("uid-3") == set()
+
     def test_swipe_on_unknown_opportunity_raises(self, db):
         with pytest.raises(PostgresServiceError):
             postgres_service.save_swipe("uid-1", "missing", "right")

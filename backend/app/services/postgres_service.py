@@ -394,6 +394,15 @@ def save_swipe(student_id: str, opportunity_id: str, direction: str) -> None:
         )
 
 
+def get_swiped_opportunity_ids(student_id: str) -> set[str]:
+    """IDs of every opportunity the student has swiped (either direction)."""
+    with _connection() as conn:
+        rows = conn.execute(
+            "SELECT opportunity_id FROM swipes WHERE student_id = %s", (student_id,)
+        ).fetchall()
+    return {r["opportunity_id"] for r in rows}
+
+
 def save_saved_opportunity(student_id: str, opportunity_id: str) -> None:
     """Save an opportunity for a student (idempotent)."""
     with _connection() as conn:
