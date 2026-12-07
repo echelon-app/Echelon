@@ -181,11 +181,15 @@ class OpportunityCardView: UIView, UIGestureRecognizerDelegate {
         // Typography · Body Semibold (13 px)
         orgNameLabel.font = AppTheme.Typography.bodySemibold
         orgNameLabel.textColor = AppTheme.Colors.textPrimary
+        orgNameLabel.lineBreakMode = .byTruncatingTail
+        orgNameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         orgTextStack.addArrangedSubview(orgNameLabel)
         
         // Typography · Label (11 px)
         orgLocationLabel.font = AppTheme.Typography.label
         orgLocationLabel.textColor = AppTheme.Colors.textSecondary
+        orgLocationLabel.lineBreakMode = .byTruncatingTail
+        orgLocationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         orgTextStack.addArrangedSubview(orgLocationLabel)
         
         // Circular Match Progress with Liquid Glass (Right)
@@ -196,6 +200,8 @@ class OpportunityCardView: UIView, UIGestureRecognizerDelegate {
             orgPillView.topAnchor.constraint(equalTo: cardContentView.topAnchor, constant: AppTheme.Spacing.s16),
             orgPillView.leadingAnchor.constraint(equalTo: cardContentView.leadingAnchor, constant: AppTheme.Spacing.s16),
             orgPillView.heightAnchor.constraint(equalToConstant: 44),
+            // Keep the pill on the card: long names/locations truncate instead of pushing past the badge.
+            orgPillView.trailingAnchor.constraint(lessThanOrEqualTo: matchScoreView.leadingAnchor, constant: -AppTheme.Spacing.s8),
             
             orgIconImageView.leadingAnchor.constraint(equalTo: orgPillView.leadingAnchor, constant: AppTheme.Spacing.s8),
             orgIconImageView.centerYAnchor.constraint(equalTo: orgPillView.centerYAnchor),
@@ -336,7 +342,7 @@ class OpportunityCardView: UIView, UIGestureRecognizerDelegate {
     
     private func configure(with opp: OpportunityCard) {
         orgNameLabel.text = opp.organization
-        orgLocationLabel.text = opp.location
+        orgLocationLabel.text = opp.location.map(Self.compactLocation)
         orgLocationLabel.isHidden = opp.location == nil
         
         // Remote Image Loading for Opportunity
@@ -407,7 +413,7 @@ class OpportunityCardView: UIView, UIGestureRecognizerDelegate {
         infoRowStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         
         if let location = opp.location {
-            let locView = makeInfoBadge(icon: "mappin.and.ellipse", text: location)
+            let locView = makeInfoBadge(icon: "mappin.and.ellipse", text: Self.compactLocation(location))
             infoRowStack.addArrangedSubview(locView)
         }
         if let comp = opp.compensation {
@@ -591,4 +597,16 @@ class OpportunityCardView: UIView, UIGestureRecognizerDelegate {
         }
         return false
     }
+
+    /// "Palo Alto, CA | Seattle, WA | Indianapolis, IN | SF" -> "Palo Alto, CA +3 more".
+    /// Listings can name many offices; the card shows the first, Details shows them all.
+    static func compactLocation(_ raw: String) -> String {
+        let parts = raw
+            .components(separatedBy: CharacterSet(charactersIn: "|;"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard let first = parts.first else { return raw }
+        return parts.count > 1 ? "\(first) +\(parts.count - 1) more" : first
+    }
+
 }
