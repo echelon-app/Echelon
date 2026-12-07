@@ -85,6 +85,8 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
     `uvicorn app.main:app` on port 8000). Public domain on.
   - `db`: `postgres:16-alpine`, internal only (reachable as `db:5432` from `api`), volume `db-data`.
 - `POSTGRES_PASSWORD` is a secret in Openship's Shared environment: letters and numbers only, since it is embedded in `DATABASE_URL`.
+- `GOOGLE_API_KEY` and `FIREBASE_CREDENTIALS_JSON` are secrets on the `api` service (Environment tab, service override).
+  After changing env vars, use Deployments → Redeploy dropdown → **Refresh env** (no rebuild).
 - Database data does not survive a rebuild unless Openship backups are on.
 - Keep `backend/.dockerignore` excluding `.venv` and `.env`. Don't switch the Openship project to a framework preset
   (FastAPI preset runs on the bare host) or Static mode.
@@ -153,6 +155,7 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 |---|---|---|---|
 | `GOOGLE_API_KEY` | For Gemini features | Gemini API key used by `gemini_service` | `echelon-prod` Cloud console → APIs & Services → Credentials (Gemini-restricted key) |
 | `FIREBASE_CREDENTIALS_PATH` | For authenticated routes | Path to a service-account JSON **outside the repo**; unset → Application Default Credentials | Firebase console → Project settings → Service accounts → Generate new private key (`firebase-adminsdk-fbsvc@echelon-prod-706c0...`) |
+| `FIREBASE_CREDENTIALS_JSON` | For authenticated routes on hosts without a key file (Openship) | The service-account key's JSON, or base64 of it (one line, easier to paste). Takes precedence over `FIREBASE_CREDENTIALS_PATH`; never logged | Same key as `FIREBASE_CREDENTIALS_PATH`; on Openship set it as a secret on the `api` service |
 | `POSTGRES_PASSWORD` | For `docker compose` / Openship | Password for the `db` service; letters and numbers only | Generate one; team password manager ("Echelon Postgres (Openship)") |
 | `DATABASE_URL` | For persistence | Postgres connection string read by `postgres_service`. Set by `docker-compose.yml` for `api` (`postgresql://echelon:...@db:5432/echelon`); for local `uv run` point it at your own Postgres | n/a (local: your dev container) |
 | `DATABRICKS_CONFIG_PROFILE` | Legacy, unused by the app | Profile name in `~/.databrickscfg` | Databricks workspace (not in `echelon-prod`) |
@@ -178,7 +181,7 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 - **Gemini key**: use `GOOGLE_API_KEY`. `gemini_service._get_client` falls back to `os.environ["GEMINI_API_KEY"]`,
   which `.env` does not populate for the server (pydantic-settings doesn't export to `os.environ`). Don't rename either.
 - **`.env` leaks into tests**: `tests/test_config.py` expects `GEMINI_API_KEY` and `DATABRICKS_HOST` unset, so leave them out of `.env`.
-- **Process-env-only vars**: `GOOGLE_APPLICATION_CREDENTIALS` / `GOOGLE_CLOUD_PROJECT` (used by Firebase ADC) are not read from `.env`; prefer `FIREBASE_CREDENTIALS_PATH`.
+- **Process-env-only vars**: `GOOGLE_APPLICATION_CREDENTIALS` / `GOOGLE_CLOUD_PROJECT` (used by Firebase ADC) are not read from `.env`; prefer `FIREBASE_CREDENTIALS_PATH` (local) or `FIREBASE_CREDENTIALS_JSON` (hosts).
 - **iOS `baseURL`** is a hardcoded LAN IP in `ios/.../Services/APIService.swift`.
 - **iOS calls endpoints the backend lacks**: `POST /api/opportunities/{id}/apply`, `POST /api/chat` (fallback),
   `DELETE /api/profile`, `DELETE /api/students/{id}`.

@@ -50,6 +50,9 @@ class Settings(BaseSettings):
 
     # Firebase Authentication
     firebase_credentials_path: str | None = None
+    # Service-account key contents (raw JSON or base64 of it) for hosts without a key file,
+    # e.g. Openship. Takes precedence over firebase_credentials_path.
+    firebase_credentials_json: SecretStr | None = None
 
     # Postgres
     # Set by docker-compose for the api service; unset means persistence calls fail with PostgresServiceError.

@@ -1,5 +1,8 @@
 """Firebase Authentication service."""
 
+import base64
+import binascii
+import json
 import logging
 import threading
 
@@ -13,6 +16,34 @@ logger = logging.getLogger(__name__)
 
 class FirebaseServiceError(Exception):
     """Raised when a Firebase operation fails."""
+
+
+def _service_account_from_env(raw: str) -> dict:
+    """Parse FIREBASE_CREDENTIALS_JSON: the key file's JSON, or base64 of it.
+
+    Error messages never include the value, since it contains a private key.
+    """
+    raw = raw.strip()
+    try:
+        if not raw.startswith("{"):
+            raw = base64.b64decode(raw, validate=True).decode("utf-8")
+        info = json.loads(raw)
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError("FIREBASE_CREDENTIALS_JSON is not valid JSON or base64-encoded JSON.") from None
+    if not isinstance(info, dict) or info.get("type") != "service_account":
+        raise ValueError("FIREBASE_CREDENTIALS_JSON is not a Firebase service-account key.")
+    return info
+
+
+def _credential():
+    """Credential source, in order: FIREBASE_CREDENTIALS_JSON, FIREBASE_CREDENTIALS_PATH, else ADC (None)."""
+    if settings.firebase_credentials_json is not None:
+        return credentials.Certificate(
+            _service_account_from_env(settings.firebase_credentials_json.get_secret_value())
+        )
+    if settings.firebase_credentials_path:
+        return credentials.Certificate(settings.firebase_credentials_path)
+    return None
 
 
 class FirebaseService:
@@ -45,11 +76,11 @@ class FirebaseService:
                 try:
                     firebase_admin.get_app()
                 except ValueError:
-                    if settings.firebase_credentials_path:
-                        cred = credentials.Certificate(settings.firebase_credentials_path)
+                    cred = _credential()
+                    if cred is not None:
                         firebase_admin.initialize_app(cred)
                     else:
-                        # Initialize with default application credentials
+                        # Application Default Credentials
                         firebase_admin.initialize_app()
 
                 cls._initialized = True
