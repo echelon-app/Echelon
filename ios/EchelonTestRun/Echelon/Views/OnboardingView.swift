@@ -313,8 +313,9 @@ struct OnboardingView: View {
                 fieldInput(title: "Major (required)", text: $major, placeholder: "e.g. Biological Sciences")
                 fieldInput(title: "Minor (optional)", text: $minor, placeholder: "e.g. Chemistry")
 
-                HStack(spacing: 12) {
-                    fieldInput(title: "Graduation Year (required)", text: $graduationYear, placeholder: "2028")
+                // Bottom-aligned so the boxes line up even if a label wraps on a narrow screen.
+                HStack(alignment: .bottom, spacing: 12) {
+                    fieldInput(title: "Grad Year (required)", text: $graduationYear, placeholder: "2028")
                         .keyboardType(.numberPad)
                     fieldInput(title: "GPA (optional)", text: $gpa, placeholder: "3.6")
                         .keyboardType(.decimalPad)
