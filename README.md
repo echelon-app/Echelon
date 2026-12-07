@@ -56,8 +56,9 @@ Check `http://localhost:8000/health` returns `{"status": "ok"}`. Run the tests w
 Needs a Mac with Xcode.
 
 1. Open `ios/EchelonTestRun/Echelon.xcodeproj` and pick the `EchelonTestRun` scheme.
-2. Set `baseURL` in `ios/EchelonTestRun/Echelon/Services/APIService.swift` to your backend:
-   `http://localhost:8000` for the Simulator, or your machine's LAN IP for a physical iPhone.
+2. The app uses the deployed backend (`https://echelon-api.opsh.io`) by default. To use a local backend in a Debug
+   build, add an `API_BASE_URL` environment variable under Product → Scheme → Edit Scheme → Run → Arguments, e.g.
+   `http://localhost:8000` for the Simulator or `http://<your LAN IP>:8000` for a physical iPhone.
 3. Build and run (`Cmd + R`).
 
 ## Docs

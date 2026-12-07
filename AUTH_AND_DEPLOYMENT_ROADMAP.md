@@ -21,11 +21,13 @@ Firebase Admin SDK (`GET /api/auth/me` checks a token end to end).
 
 ## 2. Backend deployment
 
-- [ ] Containerize the FastAPI backend and deploy it behind HTTPS on a custom domain.
-- [ ] Keep `GOOGLE_API_KEY`, the Firebase service-account credentials and database credentials in the host's
-  secret manager, never in the image or repo.
-- [ ] Make the iOS `baseURL` (now a hardcoded LAN IP in `APIService.swift`) come from the build configuration,
-  with separate debug and release values.
+- [x] Containerize the FastAPI backend and deploy it behind HTTPS (Openship: `https://echelon-api.opsh.io`).
+- [ ] Move the API to a custom domain.
+- [x] Keep `GOOGLE_API_KEY`, the Firebase service-account credentials and database credentials in the host's
+  secret manager, never in the image or repo (Openship secrets: `GOOGLE_API_KEY`, `FIREBASE_CREDENTIALS_JSON`,
+  `POSTGRES_PASSWORD`).
+- [x] Make the iOS backend URL come from the build configuration (`API_BASE_URL`; Debug can be overridden from the
+  Xcode scheme).
 - [ ] Add rate limiting and audit logging to `/api/opportunities/recommendations` and `/api/profile`
   (see `docs/BACKEND_HANDOFF_TODOS.md`).
 
