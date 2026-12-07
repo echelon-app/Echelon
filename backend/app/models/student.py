@@ -31,3 +31,16 @@ class StudentProfile(BaseModel):
     experience: list[str] = Field(
         default_factory=list, description="List of past jobs, internships, or research"
     )
+
+
+class ParsedResume(StudentProfile):
+    """What resume parsing returns for the student to review before anything is saved.
+
+    Adds education details the review screen shows; only ``StudentProfile`` fields are stored.
+    """
+
+    university: str | None = Field(default=None, description="School name as written on the resume")
+    minor: str | None = Field(default=None, description="Minor, if the resume lists one")
+    graduation_year: int | None = Field(
+        default=None, description="Expected or actual graduation year, if the resume states it"
+    )

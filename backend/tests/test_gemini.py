@@ -213,3 +213,70 @@ def test_non_retryable_error_is_not_retried(mocker):
     assert result == []
     assert client_.models.generate_content.call_count == 1
     sleep.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Resume parsing: explicit-only prompt, fail fast when Gemini is busy
+# ---------------------------------------------------------------------------
+
+
+def _parse_with(mocker, side_effect):
+    mocker.patch(
+        "app.services.gemini_service.settings.google_api_key",
+        new=MagicMock(get_secret_value=lambda: "fake-key"),
+    )
+    sleep = mocker.patch("app.services.gemini_service.time.sleep")
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = side_effect
+    with patch("app.services.gemini_service.genai.Client", return_value=mock_client):
+        return _gs.parse_resume(b"%PDF-1.4 fake"), mock_client, sleep
+
+
+def test_parse_resume_returns_parsed_resume_and_asks_for_explicit_items(mocker):
+    from app.models.student import ParsedResume
+
+    ok = MagicMock()
+    ok.parsed = ParsedResume(major="Biology", skills=["PCR"])
+    result, client_, _ = _parse_with(mocker, [ok])
+    assert result.major == "Biology"
+    call = client_.models.generate_content.call_args.kwargs
+    assert call["model"] == "gemini-3.8-flash"
+    assert call["config"].response_schema is ParsedResume
+    assert "ONLY information explicitly written" in call["contents"][0]
+
+
+def test_parse_resume_daily_quota_raises_quota_error(mocker):
+    with pytest.raises(_gs.GeminiQuotaExhaustedError):
+        _parse_with(mocker, [_rate_limit_error("GenerateRequestsPerDayPerProjectPerModel-FreeTier")])
+
+
+def test_parse_resume_does_not_sit_through_long_waits(mocker):
+    """A 39s suggested wait is too long for a waiting student: fail fast as unavailable."""
+    with pytest.raises(_gs.GeminiUnavailableError):
+        _, client_, sleep = _parse_with(
+            mocker, [_rate_limit_error("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "39s")]
+        )
+
+
+def test_parse_resume_retries_a_brief_overload_once(mocker):
+    from app.models.student import ParsedResume
+
+    busy = genai_errors.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "busy"}})
+    ok = MagicMock()
+    ok.parsed = ParsedResume(major="Biology")
+    result, client_, sleep = _parse_with(mocker, [busy, ok])
+    assert result.major == "Biology"
+    sleep.assert_called_once_with(5.0)
+
+
+def test_parse_resume_persistent_overload_is_unavailable(mocker):
+    busy = genai_errors.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "busy"}})
+    with pytest.raises(_gs.GeminiUnavailableError):
+        _parse_with(mocker, [busy, busy])
+
+
+def test_parse_resume_empty_result_is_an_error(mocker):
+    empty = MagicMock()
+    empty.parsed = None
+    with pytest.raises(_gs.GeminiServiceError):
+        _parse_with(mocker, [empty])

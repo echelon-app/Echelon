@@ -67,3 +67,10 @@ Needs a Mac with Xcode.
 - [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md): the iOS ↔ backend API contract.
 
 Never commit `.env`, keys or service-account files. This repo is public.
+
+## Credits
+
+Skill spelling standardization is built with O\*NET data: the O\*NET 31.0 Database by the U.S. Department of
+Labor, Employment and Training Administration (USDOL/ETA), used under the
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license and modified (see `backend/app/data/README.md`).
+O\*NET® is a trademark of USDOL/ETA.

@@ -3,14 +3,16 @@ import logging
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
 from app.api.deps import get_current_user
-from app.models.student import StudentProfile
+from app.models.student import ParsedResume, StudentProfile
 from app.schemas.requests import ProfileCreateRequest
-from app.services.postgres_service import (
-    PostgresServiceError,
-    get_student_profile,
-    save_student_profile,
+from app.services import profile_service
+from app.services.gemini_service import (
+    GeminiQuotaExhaustedError,
+    GeminiServiceError,
+    GeminiUnavailableError,
 )
-from app.services.gemini_service import GeminiServiceError, parse_resume
+from app.services.postgres_service import PostgresServiceError, get_student_profile
+from app.services.profile_service import ResumeTooLargeError
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +52,12 @@ async def get_my_profile(current_user: dict = Depends(get_current_user)):
         )
 
 
-@router.post("/parse", response_model=StudentProfile)
+RESUME_UNAVAILABLE_DETAIL = (
+    "Resume reading is temporarily unavailable. Please enter your details manually."
+)
+
+
+@router.post("/parse", response_model=ParsedResume)
 async def parse_profile_route(
     resume: UploadFile = File(...),
     bio: str | None = Form(None),
@@ -58,11 +65,11 @@ async def parse_profile_route(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Parse a student's resume PDF (and optional bio/interests) into a structured profile,
-    and persist it to Postgres keyed by the user's Firebase UID.
+    Parse a student's resume PDF (and optional bio/interests) into a profile for review.
+    Nothing is saved; the app saves the reviewed profile with POST /api/profile.
     Requires Firebase Authentication.
     """
-    if not resume.filename.endswith(".pdf"):
+    if not (resume.filename or "").lower().endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Resume must be a PDF file."
         )
@@ -75,25 +82,21 @@ async def parse_profile_route(
 
     try:
         pdf_bytes = await resume.read()
-        parsed_profile = parse_resume(pdf_bytes=pdf_bytes, bio=bio, interests=interests)
-
-        # Persist to Postgres
-        logger.info("Authenticated Firebase UID for profile save: %s", uid)
-        save_student_profile(uid, parsed_profile)
-        logger.info("Successfully persisted profile for Firebase UID: %s", uid)
-
-        return parsed_profile
+        return profile_service.parse_resume_for_review(
+            pdf_bytes=pdf_bytes, bio=bio, interests=interests
+        )
+    except ResumeTooLargeError as e:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(e))
+    except (GeminiQuotaExhaustedError, GeminiUnavailableError) as e:
+        logger.warning("Resume parsing unavailable for uid %s: %s", uid, e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=RESUME_UNAVAILABLE_DETAIL
+        )
     except GeminiServiceError as e:
         logger.error("Gemini error parsing resume for uid %s: %s", uid, e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to parse resume with AI service.",
-        )
-    except PostgresServiceError as e:
-        logger.error("Postgres error saving parsed profile for uid %s: %s", uid, e, exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Profile parsed but failed to save.",
         )
     except Exception as e:
         logger.error("Unexpected error in parse_profile for uid %s: %s", uid, e, exc_info=True)
@@ -129,10 +132,9 @@ async def create_profile(
     )
 
     try:
-        logger.info("Authenticated Firebase UID for profile save: %s", uid)
-        save_student_profile(uid, profile)
-        logger.info("Successfully persisted profile for Firebase UID: %s", uid)
-        return profile
+        saved = profile_service.save_profile(uid, profile)
+        logger.info("Saved profile for Firebase UID: %s", uid)
+        return saved
     except PostgresServiceError as e:
         logger.error("Postgres error saving profile for uid %s: %s", uid, e, exc_info=True)
         raise HTTPException(
