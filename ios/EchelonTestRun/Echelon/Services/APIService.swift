@@ -341,40 +341,53 @@ public final class APIService {
     }
     
     // MARK: - Resume Parsing (PDF Upload to /api/profile/parse)
+    /// Parses a resume for the student to review. Nothing is saved on the backend.
+    /// Throws `APIError.requestFailed` carrying the backend's message (e.g. 503 "Please enter your
+    /// details manually") so the UI can show it.
     public func parseResume(pdfData: Data, fileName: String) async throws -> ParsedResumeData {
-        for fieldName in ["resume", "file"] {
-            guard let url = URL(string: "\(baseURL)/api/profile/parse") else {
-                throw APIError.invalidURL
-            }
-            
-            let boundary = "Boundary-\(UUID().uuidString)"
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-            request.timeoutInterval = 30.0
-            await applyAuthHeader(to: &request)
-            
-            var body = Data()
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"\(fieldName)\"; filename=\"\(fileName)\"\r\n".data(using: .utf8)!)
-            body.append("Content-Type: application/pdf\r\n\r\n".data(using: .utf8)!)
-            body.append(pdfData)
-            body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
-            request.httpBody = body
-            
-            if let (data, response) = try? await session.data(for: request),
-               let http = response as? HTTPURLResponse {
-                if (200...299).contains(http.statusCode) {
-                    if let parsed = try? JSONDecoder().decode(ParsedResumeData.self, from: data) {
-                        return parsed
-                    }
-                }
-                if http.statusCode != 422 && fieldName == "file" {
-                    try validateResponse(response)
-                }
-            }
+        guard let url = URL(string: "\(baseURL)/api/profile/parse") else {
+            throw APIError.invalidURL
         }
-        throw APIError.serverError(statusCode: 500)
+
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        // Reading a resume with Gemini can take a while.
+        request.timeoutInterval = 60.0
+        await applyAuthHeader(to: &request)
+
+        var body = Data()
+        body.append("--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"resume\"; filename=\"\(fileName)\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: application/pdf\r\n\r\n".data(using: .utf8)!)
+        body.append(pdfData)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        request.httpBody = body
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw APIError.requestFailed(
+                statusCode: http.statusCode,
+                message: Self.errorDetail(from: data) ?? "Resume parsing failed."
+            )
+        }
+        do {
+            return try JSONDecoder().decode(ParsedResumeData.self, from: data)
+        } catch {
+            throw APIError.decodingError(error)
+        }
+    }
+
+    /// The `detail` string FastAPI puts in error responses, if present.
+    static func errorDetail(from data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return object["detail"] as? String
     }
     
     // MARK: - Fetch Current Profile from Backend / Databricks
