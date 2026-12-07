@@ -102,7 +102,11 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
   - Provider services `gemini_service.py`, `postgres_service.py`, `firebase.py` (and legacy `databricks_service.py`) must not import or instantiate each other.
   - Orchestrators combine providers: `recommendation_service.py`, `echelon_agent_service.py`,
     `ingestion_service.py`, `candidate_retrieval.py`, `profile_service.py` (resume parse for review, profile save).
-    `eligibility_engine.py`, `matching.py` and `profile_normalizer.py` are pure logic.
+    `eligibility_engine.py`, `matching.py`, `profile_normalizer.py` and `vocab_service.py` are pure logic.
+  - `vocab_service` powers `GET /api/vocab/{skills|majors|minors}` (onboarding suggestions) from bundled data:
+    O*NET names with occupation counts, and `app/data/vt_majors.txt` / `vt_minors.txt` (rebuild with
+    `scripts/build_vt_programs.py`). Acronyms are only taken from O*NET entries used by ≥5 occupations, so
+    ordinary words aren't mistaken for obscure products (e.g. "cats" is not a skill).
   - `profile_normalizer` standardizes skills/coursework conservatively (spelling, capitalization, course-code format,
     duplicates; unknown items kept as written) using `app/data/onet_software_skills.txt` (O*NET, CC BY 4.0, see
     `app/data/README.md`; rebuild with `scripts/build_skill_vocab.py`) and `SKILL_ALIASES`.
@@ -216,7 +220,11 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 - Onboarding is resume-first (3 steps: upload → review → preferences). `POST /api/profile/parse` returns a
   `ParsedResume` for review and never saves; the app saves the reviewed profile with `POST /api/profile` (major and
   graduation year required). If parsing fails (503 when Gemini is busy or out of quota) or there's no resume, the
-  review step opens empty for manual entry. Reusable editor: `Views/Common/ChipGroupEditor.swift`. The Profile tab's
+  review step opens empty for manual entry. Reusable editor: `Views/Common/ChipGroupEditor.swift`, with
+  `EntryValidation`: skills are checked against `/api/vocab/skills` (suggestions, "Did you mean…?", unknown entries
+  need "Add anyway"), coursework accepts course codes and asks about names, locations use MapKit search or "Remote".
+  Major/minor use `ProgramField` (VT's official list, or "Keep it anyway"). If the vocab call fails, entries are
+  accepted so students aren't blocked. Profile Settings still uses its own simple editors. The Profile tab's
   resume re-import saves explicitly after parsing.
 - The opportunity-detail AI chat is hidden behind a flag for the beta; AI coaching comes after it.
 - Resume PDFs will be stored in Firebase Storage (per-UID path), read and written only by the backend; Postgres

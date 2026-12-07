@@ -103,6 +103,32 @@ string `class_year` (e.g. `"2028"`).
 
 Response: the saved `StudentProfile`.
 
+## GET /api/vocab/{kind}
+
+Requires: `Authorization: Bearer <Firebase ID Token>`
+
+Suggestions for onboarding fields. `kind` is `skills` (O*NET software names plus known spellings, ranked by
+how many occupations use them), `majors` or `minors` (Virginia Tech's official program names).
+
+Query parameters:
+- `q` (required, 1-80 characters): what the student has typed.
+- `limit` (optional integer, default `8`, min `1`, max `20`).
+
+Response: `VocabResponse`
+```json
+{
+  "kind": "skills",
+  "query": "pyton",
+  "exact": null,
+  "suggestions": [{ "value": "Python", "match": "fuzzy" }]
+}
+```
+`exact` is the standard name when `q` is itself a recognized entry (e.g. `"js"` → `"JavaScript"`). `match` is one of
+`exact`, `prefix`, `variant`, `word`, `contains`, `fuzzy`; `fuzzy` means a likely typo ("Did you mean …?").
+Unknown `kind` or an empty `q` returns `422`.
+
+---
+
 ## GET /api/opportunities/recommendations
 
 Requires: `Authorization: Bearer <Firebase ID Token>`

@@ -26,6 +26,9 @@ struct OnboardingView: View {
     @State private var degree: String = ""
     @State private var major: String = ""
     @State private var minor: String = ""
+    /// Set by ProgramField once the major/minor is a VT program or the student kept it anyway.
+    @State private var majorAccepted: String? = nil
+    @State private var minorAccepted: String? = nil
     @State private var graduationYear: String = ""
     @State private var gpa: String = ""
     @State private var skills: [String] = []
@@ -310,8 +313,14 @@ struct OnboardingView: View {
             VStack(spacing: 14) {
                 fieldInput(title: "Full Name", text: $name, placeholder: "e.g. Jordan Lee")
                 fieldInput(title: "University", text: $university, placeholder: "e.g. Virginia Tech")
-                fieldInput(title: "Major (required)", text: $major, placeholder: "e.g. Biological Sciences")
-                fieldInput(title: "Minor (optional)", text: $minor, placeholder: "e.g. Chemistry")
+                ProgramField(
+                    title: "Major (required)", placeholder: "Start typing, e.g. Biological Sciences",
+                    kind: "majors", text: $major, acceptedValue: $majorAccepted
+                )
+                ProgramField(
+                    title: "Minor (optional)", placeholder: "e.g. Chemistry",
+                    kind: "minors", text: $minor, acceptedValue: $minorAccepted
+                )
 
                 // Bottom-aligned so the boxes line up even if a label wraps on a narrow screen.
                 HStack(alignment: .bottom, spacing: 12) {
@@ -332,6 +341,8 @@ struct OnboardingView: View {
                 placeholder: "Add a skill (e.g. Excel, PCR, Python)",
                 tint: AppTheme.SwiftUIColors.cyan,
                 emptyHint: "No skills yet. Add tools, techniques, or languages you know.",
+                validation: .vocab("skills"),
+                noun: "skill",
                 items: $skills
             )
             ChipGroupEditor(
@@ -340,6 +351,8 @@ struct OnboardingView: View {
                 placeholder: "Add a course (e.g. CS 3114, Organic Chemistry)",
                 tint: AppTheme.SwiftUIColors.blue,
                 emptyHint: "No courses yet. Add relevant courses you've taken.",
+                validation: .courseCode,
+                noun: "course",
                 items: $coursework
             )
             ChipGroupEditor(
@@ -355,9 +368,17 @@ struct OnboardingView: View {
         }
     }
 
-    /// Major and a plausible graduation year are required to save a profile.
+    private func collapsed(_ value: String) -> String {
+        value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// A confirmed major (VT program or kept anyway), a confirmed minor if one is entered, and a
+    /// plausible graduation year are required to save a profile.
     private var reviewIsComplete: Bool {
-        guard !major.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let majorText = collapsed(major)
+        let minorText = collapsed(minor)
+        guard !majorText.isEmpty, majorAccepted == majorText,
+              minorText.isEmpty || minorAccepted == minorText,
               let year = Int(graduationYear.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return false
         }
@@ -416,6 +437,8 @@ struct OnboardingView: View {
                 placeholder: "Add a city or \"Remote\"",
                 tint: AppTheme.SwiftUIColors.purple,
                 emptyHint: "Optional. Leave empty to see opportunities anywhere.",
+                validation: .location,
+                noun: "place",
                 items: $locationPreferences
             )
         }
@@ -425,7 +448,7 @@ struct OnboardingView: View {
     private var bottomNavigation: some View {
         VStack(spacing: 10) {
             if currentStep == 2 && !reviewIsComplete {
-                Text("Add your major and graduation year to continue.")
+                Text("Choose your major (or keep it anyway) and add your graduation year to continue.")
                     .font(.system(size: 12.5))
                     .foregroundColor(AppTheme.SwiftUIColors.textSecondary)
             }

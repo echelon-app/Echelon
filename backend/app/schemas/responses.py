@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -54,3 +55,17 @@ __all__ = [
     "SavedOpportunityResponse",
     "StatusResponse",
 ]
+
+
+class VocabSuggestion(BaseModel):
+    value: str
+    match: Literal["exact", "prefix", "variant", "word", "contains", "fuzzy"]
+
+
+class VocabResponse(BaseModel):
+    """Suggestions for an onboarding field. ``exact`` is set when the query is a recognized entry."""
+
+    kind: Literal["skills", "majors", "minors"]
+    query: str
+    exact: str | None = None
+    suggestions: list[VocabSuggestion]

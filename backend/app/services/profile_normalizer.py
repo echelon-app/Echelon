@@ -63,6 +63,11 @@ SKILL_ALIASES = {
 # Product names students say without the vendor ("Photoshop" for "Adobe Photoshop").
 _VENDOR_PREFIXES = ("Adobe ", "Microsoft ")
 
+# An acronym is only taken from an O*NET name listed by at least this many occupations.
+MIN_ACRONYM_SOURCE_POPULARITY = 5
+# Acronym -> popularity of the O*NET entry it came from (filled when the index is built).
+_ACRONYM_POPULARITY: dict[str, int] = {}
+
 _BULLETS = "•·▪●◦‣*-–—"
 _VERSION_SUFFIX = re.compile(r"^(.*?[a-z+#])[\s\-_]*v?\d+(?:\.\d+)*$")
 _COURSE = re.compile(r"^([A-Za-z]{2,5})\s*[-_]?\s*(\d{3,4}[A-Za-z]?)\b\s*[:\-–—]?\s*(.*)$")
@@ -81,21 +86,43 @@ def _compact(text: str) -> str:
 
 
 @lru_cache(maxsize=1)
+def onet_skill_popularity() -> dict[str, int]:
+    """O*NET software name -> number of occupations that list it."""
+    popularity: dict[str, int] = {}
+    for line in _VOCAB_FILE.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, _, count = line.rstrip("\n").partition("\t")
+        popularity[name.strip()] = int(count) if count.strip().isdigit() else 1
+    return popularity
+
+
+def skill_popularity(name: str) -> int | None:
+    """How many O*NET occupations use this skill (for an acronym, its source entry), if known."""
+    _skill_index()
+    return onet_skill_popularity().get(name) or _ACRONYM_POPULARITY.get(name)
+
+
+def skill_variants() -> dict[str, str]:
+    """Every recognized spelling (lowercase) -> the name to show."""
+    return _skill_index()[0]
+
+
+@lru_cache(maxsize=1)
 def _skill_index() -> tuple[dict[str, str], dict[str, str | None]]:
     """(exact lowercase key -> display name, compact key -> display name or None if ambiguous)."""
     exact: dict[str, str] = {}
-    names = [
-        line.strip()
-        for line in _VOCAB_FILE.read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
+    names = list(onet_skill_popularity())
     for name in names:
         exact.setdefault(name.lower(), name)
-    # Acronyms at the end of O*NET's long names ("Structured query language SQL" -> "SQL").
+    # Acronyms at the end of O*NET's long names ("Structured query language SQL" -> "SQL"), only
+    # from widely used entries: rare ones ("... Testing System CATS") would turn words into products.
+    popularity = onet_skill_popularity()
     for name in names:
         last = name.split()[-1]
-        if _ACRONYM.match(last):
+        if _ACRONYM.match(last) and popularity.get(name, 0) >= MIN_ACRONYM_SOURCE_POPULARITY:
             exact.setdefault(last.lower(), last)
+            _ACRONYM_POPULARITY[last] = max(_ACRONYM_POPULARITY.get(last, 0), popularity[name])
     # Vendor-less product names, unless that name already means something else.
     for name in names:
         for prefix in _VENDOR_PREFIXES:
@@ -122,21 +149,27 @@ def _lookup(text: str) -> str | None:
     return compact.get(_compact(key))
 
 
-def normalize_skill(raw: str) -> str | None:
-    """Standard spelling of one skill, or None if it's empty or too long to be a skill."""
+def lookup_skill(raw: str) -> str | None:
+    """The standard name if ``raw`` is a recognized skill (any known spelling), else None."""
     text = _clean(raw)
     if not text or len(text) > MAX_ITEM_CHARS:
         return None
     found = _lookup(text)
     if found:
         return found
-    # "python3", "Python 3.11", "HTML5" -> the base name, but only if the base is a known skill.
     match = _VERSION_SUFFIX.match(text.lower())
     if match and len(match.group(1)) >= 3:
-        base = _lookup(match.group(1))
-        if base:
-            return base
-    return text
+        return _lookup(match.group(1))
+    return None
+
+
+def normalize_skill(raw: str) -> str | None:
+    """Standard spelling of one skill, or None if it's empty or too long to be a skill."""
+    text = _clean(raw)
+    if not text or len(text) > MAX_ITEM_CHARS:
+        return None
+    # Known spellings, including "python3" / "Python 3.11" / "HTML5" -> the base name.
+    return lookup_skill(text) or text
 
 
 def normalize_course(raw: str) -> str | None:

@@ -915,3 +915,19 @@ public struct AuthMeResponse: Codable, Equatable {
     public let uid: String?
     public let email: String?
 }
+
+// MARK: - Onboarding suggestions (GET /api/vocab/{kind})
+
+public struct VocabSuggestion: Codable, Equatable, Hashable {
+    public let value: String
+    /// exact, prefix, variant, word, contains or fuzzy ("fuzzy" = likely typo of `value`).
+    public let match: String
+}
+
+public struct VocabResponse: Codable, Equatable {
+    public let kind: String
+    public let query: String
+    /// The standard name when the query is itself a recognized entry.
+    public let exact: String?
+    public let suggestions: [VocabSuggestion]
+}
