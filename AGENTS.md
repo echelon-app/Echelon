@@ -182,7 +182,10 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
   which `.env` does not populate for the server (pydantic-settings doesn't export to `os.environ`). Don't rename either.
 - **`.env` leaks into tests**: `tests/test_config.py` expects `GEMINI_API_KEY` and `DATABRICKS_HOST` unset, so leave them out of `.env`.
 - **Process-env-only vars**: `GOOGLE_APPLICATION_CREDENTIALS` / `GOOGLE_CLOUD_PROJECT` (used by Firebase ADC) are not read from `.env`; prefer `FIREBASE_CREDENTIALS_PATH` (local) or `FIREBASE_CREDENTIALS_JSON` (hosts).
-- **iOS `baseURL`** is a hardcoded LAN IP in `ios/.../Services/APIService.swift`.
+- **iOS backend URL** comes from the `API_BASE_URL` build setting (both Debug and Release:
+  `https://echelon-api.opsh.io`), exposed as Info.plist `APIBaseURL` and read by `APIService.resolveBaseURL`.
+  For a local backend, set an `API_BASE_URL` environment variable in your Xcode scheme (Debug builds only; don't commit
+  scheme changes). `Info.plist` still has an ATS exception for an old LAN IP.
 - **iOS calls endpoints the backend lacks**: `POST /api/opportunities/{id}/apply`, `POST /api/chat` (fallback),
   `DELETE /api/profile`, `DELETE /api/students/{id}`.
 - iOS mixes UIKit (`Controllers/`, `MainFloatingTabBarController` is the tab shell) and SwiftUI (`Views/`).

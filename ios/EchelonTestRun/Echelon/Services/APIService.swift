@@ -36,10 +36,39 @@ public enum APIError: LocalizedError {
 public final class APIService {
     public static let shared = APIService()
     
-    public var baseURL = "http://172.29.56.113:8000"
+    /// Backend root URL, without a trailing slash. Comes from the `API_BASE_URL` build setting
+    /// (via Info.plist `APIBaseURL`); Debug builds can override it with an `API_BASE_URL`
+    /// environment variable in the Xcode scheme, e.g. http://localhost:8000 for a local backend.
+    public var baseURL = APIService.resolveBaseURL()
     private let session = URLSession.shared
     
     private init() {}
+
+    static let defaultBaseURL = "https://echelon-api.opsh.io"
+
+    static func resolveBaseURL(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        infoDictionary: [String: Any]? = Bundle.main.infoDictionary
+    ) -> String {
+        #if DEBUG
+        if let override = cleaned(environment["API_BASE_URL"]) {
+            return override
+        }
+        #endif
+        // An unexpanded "$(API_BASE_URL)" means the build setting is missing.
+        if let configured = cleaned(infoDictionary?["APIBaseURL"] as? String), !configured.hasPrefix("$(") {
+            return configured
+        }
+        return defaultBaseURL
+    }
+
+    private static func cleaned(_ value: String?) -> String? {
+        guard var url = value?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty else {
+            return nil
+        }
+        while url.hasSuffix("/") { url.removeLast() }
+        return url.isEmpty ? nil : url
+    }
     
     // MARK: - Auth Header Helper
     private func applyAuthHeader(to request: inout URLRequest) async {
