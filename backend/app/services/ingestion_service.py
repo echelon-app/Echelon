@@ -13,7 +13,7 @@ from app.ingestion.filters import IngestionPipeline
 from app.ingestion.simplify_jobs import SimplifyJobsAdapter
 from app.ingestion.virginia_tech import VirginiaTechAdapter
 from app.models.opportunity import Opportunity
-from app.services import postgres_service, gemini_service
+from app.services import gemini_service, matching, postgres_service
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +110,8 @@ def run_ingestion_pipeline(
     reused_count = 0
     persisted_count = 0
     quota_exhausted = False
+    embedded_count = 0
+    embed_quota_exhausted = False
     for start in range(0, len(passed_items), SAVE_BATCH_SIZE):
         batch = passed_items[start : start + SAVE_BATCH_SIZE]
         try:
@@ -152,6 +154,17 @@ def run_ingestion_pipeline(
         persisted_count += len(batch)
         logger.info("Persisted %d/%d opportunities.", persisted_count, len(passed_items))
 
+        # 5. Embed listings whose text is new or changed (after saving, so the rows exist).
+        if not embed_quota_exhausted:
+            try:
+                embedded_count += _embed_batch(batch)
+            except gemini_service.GeminiQuotaExhaustedError as exc:
+                embed_quota_exhausted = True
+                logger.warning("%s Skipping embeddings for the rest of this run.", exc)
+            except Exception as exc:
+                # Embeddings improve ranking but aren't required; a later run fills them in.
+                logger.warning("Embedding skipped for a batch of %d listings: %s", len(batch), exc)
+
     return {
         "processed_sources": processed_sources,
         "failed_sources": failed_sources,
@@ -160,11 +173,32 @@ def run_ingestion_pipeline(
         "total_classified": classified_count,
         "total_reused": reused_count,
         "quota_exhausted": quota_exhausted,
+        "total_embedded": embedded_count,
+        "embed_quota_exhausted": embed_quota_exhausted,
         "total_persisted": persisted_count,
         "fetched": len(raw_items),
         "filtered": len(passed_items),
         "classified": classified_count,
         "reused": reused_count,
+        "embedded": embedded_count,
         "persisted": persisted_count,
     }
 
+
+
+def _embed_batch(batch: list[Opportunity]) -> int:
+    """Embed listings in ``batch`` that lack a current embedding; returns how many were embedded."""
+    model = gemini_service.EMBEDDING_MODEL
+    texts = {o.id: matching.opportunity_text(o) for o in batch}
+    hashes = {opp_id: matching.text_hash(t) for opp_id, t in texts.items()}
+    stored = postgres_service.get_opportunity_embedding_hashes(list(texts), model)
+    todo = [opp_id for opp_id in texts if stored.get(opp_id) != hashes[opp_id]]
+    if not todo:
+        return 0
+    vectors = gemini_service.embed_texts(
+        [texts[opp_id] for opp_id in todo], gemini_service.EMBED_TASK_DOCUMENT
+    )
+    postgres_service.save_opportunity_embeddings(
+        [(opp_id, vector, hashes[opp_id]) for opp_id, vector in zip(todo, vectors)], model
+    )
+    return len(todo)

@@ -5,14 +5,25 @@ affinity, skill overlap, interest overlap, eligibility). The scores and the matc
 them are kept, so the feed can be ranked and explained without Gemini.
 """
 
+import logging
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
+
+import numpy as np
 
 from app.models.opportunity import Opportunity
 from app.models.recommendation import CareerPreferences
 from app.models.student import StudentProfile
-from app.services import postgres_service
+from app.services import matching, postgres_service
 from app.services.eligibility_engine import INELIGIBLE, evaluate_eligibility
+
+logger = logging.getLogger(__name__)
+
+# With vectors, the heuristic only nudges similarity: each point adds 0.01, capped at 0.05,
+# so explicit track/skill/interest matches break near-ties without overriding similarity.
+HEURISTIC_NUDGE_PER_POINT = 0.01
+HEURISTIC_NUDGE_CAP = 0.05
 
 
 def is_deadline_expired(deadline: str | None) -> bool:
@@ -38,6 +49,15 @@ class ScoredCandidate:
     matched_tracks: list[str] = field(default_factory=list)
     matched_skills: list[str] = field(default_factory=list)
     matched_interests: list[str] = field(default_factory=list)
+    # Cosine similarity between the student's and the listing's embeddings (None when unavailable).
+    similarity: float | None = None
+
+    @property
+    def match_value(self) -> float | None:
+        """Similarity plus a small heuristic nudge; what vector ranking sorts on."""
+        if self.similarity is None:
+            return None
+        return self.similarity + min(self.score * HEURISTIC_NUDGE_PER_POINT, HEURISTIC_NUDGE_CAP)
 
 
 def get_top_candidates(
@@ -55,8 +75,13 @@ def score_candidates(
     preferences: CareerPreferences,
     all_opportunities: list[Opportunity] = None,
     limit: int = 40,
+    similarities: dict[str, float] | None = None,
 ) -> list[ScoredCandidate]:
-    """Score active, unexpired, not-ineligible opportunities; best first, newest first on ties."""
+    """Score active, unexpired, not-ineligible opportunities; best first, newest first on ties.
+
+    With ``similarities`` (listing id -> cosine similarity to the student), listings are ranked
+    by ``match_value``; listings without an embedding come after them, by heuristic score.
+    """
 
     if all_opportunities is None:
         all_opportunities = postgres_service.get_active_opportunities()
@@ -118,18 +143,71 @@ def score_candidates(
                 matched_tracks=matched_tracks,
                 matched_skills=matched_skills,
                 matched_interests=matched_interests,
+                similarity=similarities.get(opp.id) if similarities else None,
             )
         )
 
-    # Best score first; among equal scores, most recently seen listings first.
+    # Embedded listings by match value, then the rest by heuristic score; newest first on ties.
     scored_candidates.sort(
         key=lambda c: (
-            c.score,
+            c.similarity is not None,
+            c.match_value if c.similarity is not None else c.score,
             c.opportunity.first_seen_at.timestamp() if c.opportunity.first_seen_at else 0.0,
         ),
         reverse=True,
     )
     return scored_candidates[:limit]
+
+
+# ---------------------------------------------------------------------------
+# Listing embeddings, cached in memory
+# ---------------------------------------------------------------------------
+
+
+class _ListingVectors:
+    """All active listing embeddings as one matrix, reloaded only when the stored set changes.
+
+    A feed load checks a cheap version query instead of pulling thousands of vectors each time.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._version: tuple | None = None
+        self._ids: list[str] = []
+        self._matrix = np.zeros((0, 0), dtype=np.float32)
+
+    def get(self, model: str) -> tuple[list[str], np.ndarray]:
+        version = (model, *postgres_service.get_opportunity_embeddings_version(model))
+        with self._lock:
+            if version != self._version:
+                rows = postgres_service.get_active_opportunity_embeddings(model)
+                self._ids = [opp_id for opp_id, _ in rows]
+                self._matrix = (
+                    matching.normalize(np.array([v for _, v in rows], dtype=np.float32))
+                    if rows
+                    else np.zeros((0, 0), dtype=np.float32)
+                )
+                self._version = version
+            return self._ids, self._matrix
+
+    def clear(self) -> None:
+        with self._lock:
+            self._version = None
+
+
+_listing_vectors = _ListingVectors()
+
+
+def listing_similarities(student_vector: list[float], model: str) -> dict[str, float]:
+    """Cosine similarity between the student and every embedded active listing."""
+    ids, matrix = _listing_vectors.get(model)
+    if not ids:
+        return {}
+    query = matching.normalize(np.asarray(student_vector, dtype=np.float32))
+    if matrix.shape[1] != query.shape[0]:
+        logger.warning("Embedding size mismatch: listings %d, student %d", matrix.shape[1], query.shape[0])
+        return {}
+    return dict(zip(ids, (matrix @ query).tolist()))
 
 
 def _unique(values: list[str]) -> list[str]:

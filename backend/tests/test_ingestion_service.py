@@ -17,6 +17,20 @@ def no_stored_opportunities():
         yield mock_lookup
 
 
+@pytest.fixture(autouse=True)
+def embeddings():
+    """Embedding calls are mocked: nothing stored, one fake vector per text."""
+    with (
+        patch("app.services.postgres_service.get_opportunity_embedding_hashes", return_value={}) as hashes,
+        patch(
+            "app.services.gemini_service.embed_texts",
+            side_effect=lambda texts, task: [[1.0, 0.0] for _ in texts],
+        ) as embed,
+        patch("app.services.postgres_service.save_opportunity_embeddings") as save,
+    ):
+        yield {"hashes": hashes, "embed": embed, "save": save}
+
+
 class MockAdapter(BaseSourceAdapter):
     def __init__(self, opportunities: list[Opportunity]):
         self._opps = opportunities
@@ -223,3 +237,54 @@ class TestQuotaAwareClassification:
         assert results["total_classified"] == 1
         assert results["total_persisted"] == 5
         assert len(mock_save.call_args[0][0]) == 5
+
+
+class TestEmbeddingDuringIngestion:
+    @staticmethod
+    def _opps(n):
+        return [
+            _make_opp(f"tech-{i}", "Software Engineering Intern", f"Company {i}",
+                      apply_url=f"https://example.com/apply/{i}")
+            for i in range(n)
+        ]
+
+    def _run(self, opps):
+        with (
+            patch("app.services.gemini_service.classify_opportunity", return_value=[]),
+            patch("app.services.postgres_service.save_opportunities"),
+            patch("app.services.ingestion_service.get_adapters_for_source",
+                  return_value=[("simplify", MockAdapter(opps))]),
+        ):
+            return run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+
+    def test_embeds_only_new_or_changed_listings(self, embeddings):
+        from app.services import matching
+
+        opps = self._opps(3)
+        unchanged = matching.text_hash(matching.opportunity_text(opps[0]))
+        embeddings["hashes"].return_value = {"tech-0": unchanged, "tech-1": "stale-hash"}
+
+        results = self._run(opps)
+
+        embedded_texts = embeddings["embed"].call_args.args[0]
+        assert len(embedded_texts) == 2  # tech-1 (changed) and tech-2 (new)
+        saved_ids = [row[0] for row in embeddings["save"].call_args.args[0]]
+        assert saved_ids == ["tech-1", "tech-2"]
+        assert results["total_embedded"] == 2
+
+    def test_embedding_failure_does_not_fail_ingestion(self, embeddings):
+        from app.services.gemini_service import GeminiServiceError
+
+        embeddings["embed"].side_effect = GeminiServiceError("boom")
+        results = self._run(self._opps(3))
+        assert results["total_persisted"] == 3
+        assert results["total_embedded"] == 0
+
+    def test_daily_embedding_quota_stops_embedding_for_the_run(self, embeddings):
+        from app.services.gemini_service import GeminiQuotaExhaustedError
+
+        embeddings["embed"].side_effect = GeminiQuotaExhaustedError("daily")
+        results = self._run(self._opps(25))  # three batches of 10/10/5
+        assert embeddings["embed"].call_count == 1
+        assert results["embed_quota_exhausted"] is True
+        assert results["total_persisted"] == 25

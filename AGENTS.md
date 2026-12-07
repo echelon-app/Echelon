@@ -68,6 +68,7 @@ docker run --rm -d --name echelon-test-db -e POSTGRES_PASSWORD=test -p 5433:5432
 TEST_DATABASE_URL=postgresql://postgres:test@localhost:5433/postgres uv run pytest tests/test_postgres_service.py
 uv run python scripts/run_ingestion.py --source all --max-items 25   # scrape -> filter -> Gemini classify -> upsert (live providers)
 # --source defaults to vt, which yields only ~1 listing; `all` adds SimplifyJobs. Saves every 10 items.
+# Each saved batch is also embedded (gemini-embedding-001) when its listing text is new or changed.
 # Listings already stored with career tracks are not re-classified, so raising --max-items only spends
 # Gemini calls on new ones. Classification retries 429/503 (waiting Google's suggested delay); on a daily
 # quota error it saves the rest unclassified and says to re-run after midnight Pacific.
@@ -111,15 +112,23 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
 
 `recommendation_service.get_recommendations`:
 1. Load `StudentProfile` and `CareerPreferences`. Missing profile → `StudentProfileNotFoundError` (404); missing preferences → defaults.
-2. `candidate_retrieval.score_candidates(limit=30)`: active opportunities, minus expired deadlines and `INELIGIBLE`
-   ones, scored on career-track affinity, skill overlap and interest overlap (ties: newest `first_seen_at` first).
-   Returns `ScoredCandidate`s that keep the matched tracks, skills and interests.
-3. By default (`GEMINI_RERANK_ENABLED` unset/false) there are no Gemini calls: `explain_candidate` turns each
-   `ScoredCandidate` into a card. `score` maps the heuristic score to 0-100 (monotonic, so it matches the order);
-   `match_reason`, `matched_traits`, `career_track_fit` and `gaps` come only from real profile/listing matches.
+2. Vector matching (`gemini-embedding-001`, 768 dims): `_listing_similarities` embeds the student's
+   `matching.profile_text` only when its hash changed (stored on `student_profiles`), then
+   `candidate_retrieval.listing_similarities` takes cosine similarity against all embedded active listings, held
+   in an in-memory matrix that reloads only when `get_opportunity_embeddings_version` changes. Any failure, an
+   empty profile, or no embedded listings falls back to heuristic-only ranking.
+3. `candidate_retrieval.score_candidates(limit=30, similarities=...)`: active opportunities, minus expired deadlines and
+   `INELIGIBLE` ones, scored on career-track affinity, skill overlap and interest overlap. With similarities, ranks by
+   `match_value` = similarity + heuristic nudge (0.01/point, capped at 0.05); unembedded listings go last. Ties: newest
+   `first_seen_at` first. Returns `ScoredCandidate`s that keep the matched tracks, skills, interests and similarity.
+4. By default (`GEMINI_RERANK_ENABLED` unset/false) there are no generation calls: `explain_candidate` turns each
+   `ScoredCandidate` into a card. `score` is `matching.similarity_to_score(match_value)` (similarity 0.50-0.70 → 0-100)
+   or, without vectors, the heuristic mapped to 0-100; both follow the ranking order. `match_reason`,
+   `matched_traits`, `career_track_fit` and `gaps` come only from real overlaps; with no overlap, similarity ≥ 0.62
+   says "Closely related to your background and interests.", otherwise "Open {type} at {organization}."
    With `GEMINI_RERANK_ENABLED=true`, `gemini_service.rerank_opportunities` reranks and writes explanations instead
    (one `gemini-3.8-flash` call per feed load).
-4. Re-attach eligibility status and notes, truncate to `limit`.
+5. Re-attach eligibility status and notes, truncate to `limit`.
 
 Agent chat (`POST /api/agent/chat`) loads context, calls `gemini_service.chat_agent`, and persists any
 `updated_preferences`; those preferences feed track weighting in retrieval.
@@ -130,6 +139,8 @@ Agent chat (`POST /api/agent/chat`) loads context, calls `gemini_service.chat_ag
 Tables: `student_profiles`, `career_preferences`, `opportunities`, `swipes`, `saved_opportunities`, plus
 `schema_migrations`. List fields are `TEXT[]`, `career_tracks` is `JSONB`, upserts use `ON CONFLICT`.
 Opportunity upserts keep `first_seen_at` and `created_at`; swipes and saves reference `opportunities(id)`.
+`opportunities` and `student_profiles` also hold `embedding` (`REAL[]`, unit length), `embedding_model`,
+`embedding_hash` (sha256 of the embedded text) and `embedded_at` (migration `0002_embeddings.sql`).
 On startup (`main.py` lifespan) `run_migrations()` waits up to 30s for the database, then applies pending files
 under an advisory lock. Without `DATABASE_URL` the app still starts, and persistence calls raise `PostgresServiceError`.
 `GET /test/postgres` reports whether the API can reach the database.

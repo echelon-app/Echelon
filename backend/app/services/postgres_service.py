@@ -430,3 +430,98 @@ def get_saved_opportunities(student_id: str) -> list[Opportunity]:
             (student_id,),
         ).fetchall()
     return _rows_to_opportunities(rows)
+
+
+# ---------------------------------------------------------------------------
+# Embeddings
+# ---------------------------------------------------------------------------
+
+
+def get_opportunity_embedding_hashes(opportunity_ids: list[str], model: str) -> dict[str, str]:
+    """Return ``{id: embedding_hash}`` for listings that already have an embedding from ``model``."""
+    if not opportunity_ids:
+        return {}
+    with _connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, embedding_hash FROM opportunities
+            WHERE id = ANY(%s) AND embedding IS NOT NULL AND embedding_model = %s
+            """,
+            (list(opportunity_ids), model),
+        ).fetchall()
+    return {r["id"]: r["embedding_hash"] for r in rows}
+
+
+def save_opportunity_embeddings(
+    embeddings: list[tuple[str, list[float], str]], model: str
+) -> None:
+    """Store ``(id, vector, text_hash)`` embeddings for existing listings."""
+    if not embeddings:
+        return
+    with _connection() as conn:
+        with conn.cursor() as cur:
+            cur.executemany(
+                """
+                UPDATE opportunities
+                SET embedding = %s, embedding_model = %s, embedding_hash = %s, embedded_at = now()
+                WHERE id = %s
+                """,
+                [(vector, model, text_hash, opp_id) for opp_id, vector, text_hash in embeddings],
+            )
+
+
+def get_opportunity_embeddings_version(model: str) -> tuple[int, Any]:
+    """Return ``(count, latest embedded_at)`` of active listings embedded with ``model``.
+
+    Changes whenever a listing is embedded, re-embedded or deactivated; used to refresh caches.
+    """
+    with _connection() as conn:
+        row = conn.execute(
+            """
+            SELECT count(*) AS n, max(embedded_at) AS latest FROM opportunities
+            WHERE active AND embedding IS NOT NULL AND embedding_model = %s
+            """,
+            (model,),
+        ).fetchone()
+    return row["n"], row["latest"]
+
+
+def get_active_opportunity_embeddings(model: str) -> list[tuple[str, list[float]]]:
+    """Return ``(id, vector)`` for every active listing embedded with ``model``."""
+    with _connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, embedding FROM opportunities
+            WHERE active AND embedding IS NOT NULL AND embedding_model = %s
+            """,
+            (model,),
+        ).fetchall()
+    return [(r["id"], r["embedding"]) for r in rows]
+
+
+def get_student_embedding(firebase_uid: str, model: str) -> Optional[tuple[list[float], str]]:
+    """Return ``(vector, text_hash)`` for the student's profile embedding from ``model``, or ``None``."""
+    with _connection() as conn:
+        row = conn.execute(
+            """
+            SELECT embedding, embedding_hash FROM student_profiles
+            WHERE firebase_uid = %s AND embedding IS NOT NULL AND embedding_model = %s
+            """,
+            (firebase_uid, model),
+        ).fetchone()
+    return (row["embedding"], row["embedding_hash"]) if row else None
+
+
+def save_student_embedding(
+    firebase_uid: str, vector: list[float], model: str, text_hash: str
+) -> None:
+    """Store the student's profile embedding (no-op if the profile doesn't exist)."""
+    with _connection() as conn:
+        conn.execute(
+            """
+            UPDATE student_profiles
+            SET embedding = %s, embedding_model = %s, embedding_hash = %s, embedded_at = now()
+            WHERE firebase_uid = %s
+            """,
+            (vector, model, text_hash, firebase_uid),
+        )
