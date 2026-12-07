@@ -207,8 +207,12 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 
 Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOPE.md).
 
-- Postgres is the live store, but the Openship database is empty until ingestion runs there. Legacy Databricks
-  code (`databricks_service`, its tests, `/test/databricks`, the `databricks-sdk` dependency) is still to be removed.
+- Current status and the ordered next steps are in `docs/SCOPE.md` §2 and §9 (updated 2026-12-06).
+- Postgres is the live store (~26 listings on Openship so far; ingestion is run by hand from the `api` Terminal).
+  Legacy Databricks code (`databricks_service`, its tests, `/test/databricks`, the `databricks-sdk` dependency) is
+  still to be removed.
+- The Gemini key is on the free tier (20 resume parses/day on `gemini-3.8-flash`, 15 classifications/min). Enable
+  billing before real resumes are used.
 - The sample cards and demo login are gone. The feed shows an empty ("all caught up") or error state instead;
   never add sample or placeholder opportunities back.
 - Career tracks move from 14 tech-only tracks (`gemini_service.classify_opportunity`) to an all-majors taxonomy.
@@ -227,7 +231,7 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
   Major/minor use `ProgramField` (VT's official list, or "Keep it anyway"). If the vocab call fails, entries are
   accepted so students aren't blocked. Profile Settings still uses its own simple editors. The Profile tab's
   resume re-import saves explicitly after parsing.
-- The opportunity-detail AI chat is hidden behind a flag for the beta; AI coaching comes after it.
-- Resume PDFs will be stored in Firebase Storage (per-UID path), read and written only by the backend; Postgres
-  keeps the pointer on the profile. Logins stay in Firebase Auth; all other app data goes in Postgres.
-- The profile gets a school field so more schools can be added later.
+- The opportunity-detail AI chat should be hidden behind a flag for the beta (not built yet; it's still visible);
+  AI coaching comes after the beta.
+- Planned, not built: resume PDFs stored in Firebase Storage (per-UID path, backend-only access, pointer in Postgres;
+  needs the Blaze plan); backend storage for locations, work mode, minor, university and a school field.

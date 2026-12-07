@@ -18,18 +18,18 @@ them. It covers internships, entry-level and experienced roles, research and cam
 - **What it never does:** invent listings, links, recruiters or contact details. Every card is a real listing
   from a real source.
 
-## 2. Current state (December 2026)
+## 2. Current state (updated 2026-12-06)
 
-| Area | Done | In progress | Missing for the beta |
-|---|---|---|---|
-| Auth | Firebase Auth (email, phone, Google); backend verifies the ID token | Removing the demo login (`signInDemo`) | Sign in with Apple; phone test numbers |
-| Profile | Resume parse with Gemini (`POST /api/profile/parse`); profile get/create | | Role-type, location, level and paid preferences; school field; stored resume PDF; `DELETE /api/profile` |
-| Feed | `GET /api/opportunities/recommendations`: scoring on track/skill/interest overlap, eligibility engine, Gemini reorder | Gemini reorder off by default; 14 tech tracks → all-majors taxonomy; removing sample cards (`mockDeck`, `MatchStore` fallback) | Preference filters; hiding swiped cards; "caught up" screen; per-user API rate limit |
-| Swipes and matches | `POST /api/swipes`, `/api/saved` endpoints; iOS Matches screen | | `POST /api/opportunities/{id}/apply` (iOS already calls it) |
-| Content | SimplifyJobs internships + 4 VT pages, tech-only filter, Gemini classification | | Non-tech VT sources, public job feeds, type and level tags |
-| Notifications | | | APNs, device tokens, daily deadline and new-match job |
-| AI chat | `POST /api/agent/chat`; chat on the opportunity detail screen | | Hide behind a flag for the beta |
-| Infra | Docker; Openship deploys `api` + Postgres from `main` | Databricks → Postgres (Postgres is live but empty) | HTTPS custom domain; backend URL per build config; DB backups |
+| Area | Done | Missing for the beta |
+|---|---|---|
+| Auth | Firebase Auth (email, phone, Google); backend verifies ID tokens (30s clock-skew tolerance); credentials on Openship via `FIREBASE_CREDENTIALS_JSON`; demo login removed | Sign in with Apple; phone test numbers |
+| Onboarding & profile | Resume-first 3-step flow (upload → review → preferences); parse returns a reviewable `ParsedResume` and never saves; skills/courses standardized (O\*NET); suggestions and checks for skills, VT majors/minors, course codes, places | Store locations, work mode, minor, university, school (PR "C"); stored resume PDF (Firebase Storage); `DELETE /api/profile`; Profile Settings still uses older editors |
+| Feed | Gemini reranking off by default; vector matching (`gemini-embedding-001`) + heuristic nudge; swiped listings excluded; "Load More" / "all caught up"; no refresh limit; sample cards removed | Preference filters (type, location, level, paid); per-user API rate limit; score scale tuning; less repetitive reasons |
+| Swipes & matches | `POST /api/swipes`, `/api/saved`; Matches screen | `POST /api/opportunities/{id}/apply` (iOS already calls it, gets 404) |
+| Content | SimplifyJobs + 1 VT page; classification on `gemini-3.5-flash-lite` with retries, quota handling, reuse; embeddings at ingestion; ~26 listings on Openship | Many more listings; non-tech sources (VT departments, public feeds); type/level tags; all-majors taxonomy |
+| Notifications | | APNs, device tokens, daily deadline / new-match job |
+| AI chat | `POST /api/agent/chat`; chat on the detail screen (still visible) | Hide behind a flag for the beta (not built) |
+| Infra | Postgres on Openship (migrations at startup); HTTPS at `https://echelon-api.opsh.io`; iOS URL from build config; secrets on Openship | Gemini billing; DB backups; custom domain; remove legacy Databricks code |
 
 ## 3. Beta goals and success metrics
 
@@ -146,3 +146,29 @@ Each item lists what "done" means.
 7. Beta operations and the TestFlight release (4.8)
 
 Break each step into tasks small enough for one agent session, numbered to match branch names (`sam/<n.m>-<slug>`).
+
+## 9. Status and next steps (2026-12-06)
+
+Merged and deployed through PR #17. Suggested order for the next sessions:
+
+1. **Enable Gemini billing** on the `echelon-prod` key (+ a budget alert). The free tier allows 20 resume parses a
+   day on `gemini-3.8-flash` and 15 classifications a minute, and free-tier content may be used by Google. Required
+   before anyone's real resume is used. Estimated cost with reranking off: a few dollars a month.
+2. **Fill the database:** run ingestion on Openship with a larger `--max-items` (see AGENTS.md → Commands). Then
+   add non-tech sources (§4.4); SimplifyJobs is tech-only.
+3. **PR "C": store preferences** (locations, work mode, minor, university, school) on the backend, then use them
+   as feed filters (§4.3).
+4. **Application tracking:** `POST /api/opportunities/{id}/apply` and statuses (§4.5).
+5. **Account deletion:** `DELETE /api/profile` removing profile, swipes, saves (§4.7). Deleting an account today
+   leaves its backend data behind.
+6. **Hide the AI chat** behind a flag for the beta (§5).
+7. **Notifications** (§4.6), **Sign in with Apple** and the **privacy manifest** (§4.7), **TestFlight** (§4.8).
+
+Smaller follow-ups:
+- Profile Settings: reuse `ChipGroupEditor`/`ProgramField`; show parse errors instead of failing silently.
+- iOS guesses graduation year from class year with fixed years (`ParsedResumeData` decoding); make it relative or drop it.
+- Tune the similarity → "% match" scale (top matches show 100%); make "Closely related…" reasons more specific.
+- Compare `gemini-3.5-flash-lite` vs `gemini-3.8-flash` for resume parsing once billing is on.
+- Remove legacy Databricks code and the old LAN-IP ATS exception in `Info.plist`.
+- Per-user API rate limit (§4.3); Openship DB backups.
+
