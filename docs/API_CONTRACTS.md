@@ -49,26 +49,42 @@ Accepts:
 multipart/form-data
 
 Fields:
-- resume: PDF file
+- resume: PDF file (`.pdf`, any case; max 10 MB)
 - bio: optional string
 - interests: optional string
 
-Returns:
+Parses the resume for the student to **review**. Nothing is saved: the app saves the reviewed
+profile with `POST /api/profile`. Only items explicitly written on the resume are extracted, and
+skills and course codes are standardized (e.g. "python3" → "Python", "cs3114" → "CS 3114").
 
+Returns `ParsedResume` (a `StudentProfile` plus `university`, `minor`, `graduation_year`):
+
+```json
 {
   "major": "Computer Science",
   "class_year": "Sophomore",
+  "bio": null,
   "skills": ["Python", "Java"],
   "interests": ["AI", "Cybersecurity"],
-  "coursework": ["Data Structures"],
-  "experience": []
+  "coursework": ["CS 3114 - Data Structures and Algorithms"],
+  "experience": ["Software Engineering Intern @ Acme"],
+  "university": "Virginia Tech",
+  "minor": null,
+  "graduation_year": 2028
 }
+```
+
+Errors:
+- `400` not a PDF · `413` larger than 10 MB
+- `503` Gemini is busy or out of quota: `"Resume reading is temporarily unavailable. Please enter your details manually."` (show manual entry)
+- `500` other parsing failures
 
 ## POST /api/profile
 
 Requires: `Authorization: Bearer <Firebase ID Token>`
 
-Creates or replaces the authenticated user's profile without a resume.
+Creates or replaces the authenticated user's profile (after resume review or manual entry).
+Skills and course codes are standardized before saving; the response is what was stored.
 
 Accepts JSON (`ProfileCreateRequest`):
 ```json

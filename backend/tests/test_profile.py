@@ -19,19 +19,21 @@ def test_parse_profile_success():
     # We will mock verify_token to simulate a logged-in user
     mock_user = {"uid": "user123"}
     
-    from app.models.student import StudentProfile
-    mock_parsed = StudentProfile(
+    from app.models.student import ParsedResume
+    mock_parsed = ParsedResume(
         major="Computer Science",
         class_year="Junior",
-        skills=["Python", "Swift"],
+        skills=["python3", "Swift", "Python"],
         interests=["Mobile Dev"],
-        coursework=["Algorithms"],
-        experience=["Intern at Tech Corp"]
+        coursework=["cs3114: Algorithms"],
+        experience=["Intern at Tech Corp"],
+        university="Virginia Tech",
+        graduation_year=2027,
     )
-    
+
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.parse_resume", return_value=mock_parsed):
-            with patch("app.api.profile.save_student_profile") as mock_save:
+        with patch("app.services.gemini_service.parse_resume", return_value=mock_parsed):
+            with patch("app.services.postgres_service.save_student_profile") as mock_save:
                 response = client.post(
                     "/api/profile/parse",
                     headers={"Authorization": "Bearer fake_token"},
@@ -43,13 +45,14 @@ def test_parse_profile_success():
                 data = response.json()
                 assert data["major"] == "Computer Science"
                 assert data["class_year"] == "Junior"
-                assert "Python" in data["skills"]
-                
-                # Check persistence
-                mock_save.assert_called_once()
-                args = mock_save.call_args[0]
-                assert args[0] == "user123"
-                assert args[1].major == "Computer Science"
+                # Standardized for review: duplicates merged, course code formatted.
+                assert data["skills"] == ["Python", "Swift"]
+                assert data["coursework"] == ["CS 3114 - Algorithms"]
+                assert data["university"] == "Virginia Tech"
+                assert data["graduation_year"] == 2027
+
+                # Parsing never saves; the reviewed profile is saved with POST /api/profile.
+                mock_save.assert_not_called()
 
 def test_get_my_profile_success():
     """Test retrieving existing profile for authenticated user."""
@@ -120,7 +123,7 @@ def test_parse_profile_gemini_error():
 
     mock_user = {"uid": "user123"}
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.parse_resume", side_effect=GeminiServiceError("Gemini rate limit")):
+        with patch("app.services.gemini_service.parse_resume", side_effect=GeminiServiceError("Gemini rate limit")):
             response = client.post(
                 "/api/profile/parse",
                 headers={"Authorization": "Bearer fake_token"},
@@ -132,24 +135,48 @@ def test_parse_profile_gemini_error():
 
 
 
-def test_parse_profile_postgres_save_error():
-    """Ensure failure to save parsed profile to Postgres returns 500."""
-    from app.models.student import StudentProfile
-    from app.services.postgres_service import PostgresServiceError
+@pytest.mark.parametrize("error_name", ["GeminiQuotaExhaustedError", "GeminiUnavailableError"])
+def test_parse_profile_returns_503_when_gemini_unavailable(error_name):
+    """Quota or overload: 503 with a message telling the app to offer manual entry."""
+    from app.services import gemini_service
 
-    mock_user = {"uid": "user123"}
-    mock_parsed = StudentProfile(major="Computer Science", class_year="Junior")
+    error = getattr(gemini_service, error_name)("daily quota")
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.gemini_service.parse_resume", side_effect=error):
+            response = client.post(
+                "/api/profile/parse",
+                headers={"Authorization": "Bearer fake_token"},
+                files={"resume": ("test.pdf", b"dummy content", "application/pdf")},
+            )
+    assert response.status_code == 503
+    assert "enter your details manually" in response.json()["detail"]
+    assert "daily quota" not in response.json()["detail"]
 
-    with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.parse_resume", return_value=mock_parsed):
-            with patch("app.api.profile.save_student_profile", side_effect=PostgresServiceError("DB merge failed")):
-                response = client.post(
-                    "/api/profile/parse",
-                    headers={"Authorization": "Bearer fake_token"},
-                    files={"resume": ("test.pdf", b"dummy content", "application/pdf")},
-                )
-                assert response.status_code == 500
-                assert "failed to save" in response.json()["detail"]
+
+def test_parse_profile_rejects_files_over_10mb():
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.gemini_service.parse_resume") as mock_parse:
+            response = client.post(
+                "/api/profile/parse",
+                headers={"Authorization": "Bearer fake_token"},
+                files={"resume": ("big.pdf", b"x" * (10 * 1024 * 1024 + 1), "application/pdf")},
+            )
+    assert response.status_code == 413
+    mock_parse.assert_not_called()
+
+
+def test_parse_profile_accepts_uppercase_pdf_extension():
+    from app.models.student import ParsedResume
+
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.gemini_service.parse_resume", return_value=ParsedResume(major="Biology")):
+            response = client.post(
+                "/api/profile/parse",
+                headers={"Authorization": "Bearer fake_token"},
+                files={"resume": ("RESUME.PDF", b"dummy content", "application/pdf")},
+            )
+    assert response.status_code == 200
+    assert response.json()["major"] == "Biology"
 
 
 def test_create_profile_requires_auth():
@@ -167,7 +194,7 @@ def test_create_profile_success():
     payload = {
         "major": "Computer Science",
         "graduation_year": 2027,
-        "skills": ["Python", "Docker"],
+        "skills": ["python3", "Docker", "docker"],
         "interests": ["Cloud", "AI"],
         "coursework": ["Systems"],
         "experience": ["TA"],
@@ -175,7 +202,7 @@ def test_create_profile_success():
     }
 
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.save_student_profile") as mock_save:
+        with patch("app.services.postgres_service.save_student_profile") as mock_save:
             response = client.post(
                 "/api/profile",
                 headers={"Authorization": "Bearer fake_token"},
@@ -185,7 +212,7 @@ def test_create_profile_success():
             data = response.json()
             assert data["major"] == "Computer Science"
             assert data["class_year"] == "2027"
-            assert "Docker" in data["skills"]
+            assert data["skills"] == ["Python", "Docker"]  # standardized before saving
             assert data["bio"] == "CS junior"
 
             mock_save.assert_called_once()
@@ -193,6 +220,7 @@ def test_create_profile_success():
             assert saved_uid == "user123"
             assert saved_profile.major == "Computer Science"
             assert saved_profile.class_year == "2027"
+            assert saved_profile.skills == ["Python", "Docker"]
 
 
 def test_create_profile_postgres_error():
@@ -203,7 +231,7 @@ def test_create_profile_postgres_error():
     payload = {"major": "Mechanical Engineering", "graduation_year": 2026}
 
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.save_student_profile", side_effect=PostgresServiceError("Connection lost")):
+        with patch("app.services.postgres_service.save_student_profile", side_effect=PostgresServiceError("Connection lost")):
             response = client.post(
                 "/api/profile",
                 headers={"Authorization": "Bearer fake_token"},

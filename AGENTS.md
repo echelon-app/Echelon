@@ -101,7 +101,11 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
   `from app.services import postgres_service` and call `postgres_service.get_student_profile(uid)`.
   - Provider services `gemini_service.py`, `postgres_service.py`, `firebase.py` (and legacy `databricks_service.py`) must not import or instantiate each other.
   - Orchestrators combine providers: `recommendation_service.py`, `echelon_agent_service.py`,
-    `ingestion_service.py`, `candidate_retrieval.py`. `eligibility_engine.py` is pure logic.
+    `ingestion_service.py`, `candidate_retrieval.py`, `profile_service.py` (resume parse for review, profile save).
+    `eligibility_engine.py`, `matching.py` and `profile_normalizer.py` are pure logic.
+  - `profile_normalizer` standardizes skills/coursework conservatively (spelling, capitalization, course-code format,
+    duplicates; unknown items kept as written) using `app/data/onet_software_skills.txt` (O*NET, CC BY 4.0, see
+    `app/data/README.md`; rebuild with `scripts/build_skill_vocab.py`) and `SKILL_ALIASES`.
   - Firebase auth must not contain recommendation logic.
 - `models/`: Pydantic domain models (`StudentProfile`, `Opportunity`, `CareerPreferences`, `Swipe`, recommendation types). `schemas/`: request/response wrappers.
 - `ingestion/`: source adapters (`BaseSourceAdapter.fetch_opportunities()`) and quality filters (`filters.py`, `strict_tech_only=True`
@@ -207,6 +211,10 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 - App Store launch work (Sign in with Apple, deployment, privacy manifest) is tracked in `AUTH_AND_DEPLOYMENT_ROADMAP.md`.
 - The 3-refreshes-per-hour limit is dropped. The feed hides already-swiped cards and shows a "caught up" state;
   only a basic per-user API rate limit stays. Don't implement `is_refresh` or refresh counting.
+- Onboarding is moving to resume-first: `POST /api/profile/parse` returns a `ParsedResume` for review and no
+  longer saves; the app saves the reviewed profile with `POST /api/profile`. The iOS rework (review screen, manual
+  fallback, Profile tab saving explicitly) is the next PR; until then the Profile tab's resume re-upload only
+  updates the phone's local copy.
 - The opportunity-detail AI chat is hidden behind a flag for the beta; AI coaching comes after it.
 - Resume PDFs will be stored in Firebase Storage (per-UID path), read and written only by the backend; Postgres
   keeps the pointer on the profile. Logins stay in Firebase Auth; all other app data goes in Postgres.

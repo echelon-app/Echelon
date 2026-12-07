@@ -8,7 +8,7 @@ from google.genai import errors, types
 from app.core.config import settings
 from app.models.opportunity import CareerTrackAffinity, Opportunity
 from app.models.recommendation import CareerPreferences, RecommendationResponseItem
-from app.models.student import StudentProfile
+from app.models.student import ParsedResume, StudentProfile
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,10 @@ class GeminiServiceError(Exception):
 
 class GeminiQuotaExhaustedError(GeminiServiceError):
     """A daily Gemini quota is used up; retrying before it resets (midnight Pacific) won't help."""
+
+
+class GeminiUnavailableError(GeminiServiceError):
+    """Gemini is rate limited or overloaded right now; trying again later may work."""
 
 
 # Rate limited (429) and overloaded (503) responses are worth retrying.
@@ -60,11 +64,14 @@ def _generate_with_retry(client: genai.Client, max_retries: int = 3, **kwargs):
     return _call_with_retry(client.models.generate_content, max_retries=max_retries, **kwargs)
 
 
-def _call_with_retry(method, max_retries: int = 3, **kwargs):
+def _call_with_retry(
+    method, max_retries: int = 3, max_delay: float = _MAX_RETRY_DELAY_SECONDS, **kwargs
+):
     """Call a Gemini client method, waiting and retrying on 429/503.
 
-    Raises GeminiQuotaExhaustedError for daily quota errors instead of waiting.
-    Other errors, and the last retryable one, propagate unchanged.
+    Raises GeminiQuotaExhaustedError for daily quota errors instead of waiting. A retry that
+    would wait longer than ``max_delay`` isn't attempted (callers with a person waiting pass a
+    small value). Other errors, and the last retryable one, propagate unchanged.
     """
     for attempt in range(max_retries + 1):
         try:
@@ -77,6 +84,8 @@ def _call_with_retry(method, max_retries: int = 3, **kwargs):
             if exc.code not in _RETRYABLE_CODES or attempt == max_retries:
                 raise
             delay = _retry_delay_seconds(exc, attempt)
+            if delay > max_delay:
+                raise
             logger.warning(
                 "Gemini %s for %s; retrying in %.0fs (attempt %d of %d).",
                 exc.code, kwargs.get("model"), delay, attempt + 1, max_retries,
@@ -113,35 +122,67 @@ def ping_gemini() -> str:
         ) from exc
 
 
+RESUME_PARSE_MODEL = "gemini-3.8-flash"
+
+_RESUME_PROMPT = """You are reading a student's resume to fill in their profile.
+Extract ONLY information explicitly written on the resume. Never infer, guess, or add anything
+that is not stated. Leave a field empty (null or []) when the resume does not state it.
+
+- major / minor: the field(s) of study exactly as listed.
+- university: the school name as written.
+- graduation_year: the expected or actual graduation year, as a 4-digit number, if stated.
+- class_year: Freshman/Sophomore/Junior/Senior only if the resume states it.
+- skills: items from the skills section, plus tools and technologies explicitly named in
+  experience or projects. Use each name as written. Do not list general traits (e.g. "hard-working").
+- coursework: courses listed under coursework or relevant coursework, as written (keep course codes).
+- experience: one entry per job, internship, research position or project, as
+  "Role @ Organization" (or the project name).
+- interests: only if the resume has an interests section.
+- bio: leave empty unless the resume has a summary or objective; then copy it briefly."""
+
+
 def parse_resume(
     pdf_bytes: bytes, bio: str | None = None, interests: str | None = None
-) -> StudentProfile:
-    client = _get_client()
-    prompt_parts = [
-        "You are an expert career counselor.",
-        "Parse the following student resume into a structured profile.",
-        "Extract the student's major, class year (e.g. Freshman/Sophomore/Junior/Senior), skills, interests, coursework, and experience.",
-    ]
-    if bio:
-        prompt_parts.append(f"Additional Bio provided by student: {bio}")
-    if interests:
-        prompt_parts.append(f"Additional Interests provided by student: {interests}")
+) -> ParsedResume:
+    """Extract a reviewable profile from a resume PDF (explicit content only).
 
-    prompt = "\n".join(prompt_parts)
+    Raises GeminiQuotaExhaustedError / GeminiUnavailableError when Gemini can't take the request
+    right now (the app should offer manual entry), GeminiServiceError for other failures.
+    """
+    client = _get_client()
+    prompt_parts = [_RESUME_PROMPT]
+    if bio:
+        prompt_parts.append(f"The student also wrote this bio: {bio}")
+    if interests:
+        prompt_parts.append(f"The student also listed these interests: {interests}")
     pdf_part = types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf")
 
     try:
-        response = client.models.generate_content(
-            model="gemini-3.8-flash",
-            contents=[prompt, pdf_part],
+        # A student is waiting: retry a brief overload once, but don't sit through long waits.
+        response = _generate_with_retry(
+            client,
+            max_retries=1,
+            max_delay=10,
+            model=RESUME_PARSE_MODEL,
+            contents=["\n\n".join(prompt_parts), pdf_part],
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
-                response_schema=StudentProfile,
+                response_schema=ParsedResume,
             ),
         )
-        return response.parsed
+    except GeminiServiceError:
+        raise
+    except errors.APIError as exc:
+        if exc.code in _RETRYABLE_CODES:
+            raise GeminiUnavailableError("Gemini is busy; resume parsing unavailable.") from exc
+        raise GeminiServiceError(f"Failed to parse resume: {exc!s}") from exc
     except Exception as exc:
         raise GeminiServiceError(f"Failed to parse resume: {exc!s}") from exc
+
+    parsed = response.parsed
+    if not isinstance(parsed, ParsedResume):
+        raise GeminiServiceError("Resume parsing returned no structured result.")
+    return parsed
 
 
 from pydantic import BaseModel as PydanticBaseModel
