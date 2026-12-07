@@ -18,6 +18,12 @@ class FirebaseServiceError(Exception):
     """Raised when a Firebase operation fails."""
 
 
+# Tolerated clock difference between this server and Google when checking a token's
+# issued-at/expiry times. Openship's clock ran ~9s behind (2026-12-06), so fresh tokens were
+# rejected as "used too early". Firebase allows up to 60s.
+TOKEN_CLOCK_SKEW_SECONDS = 30
+
+
 def _service_account_from_env(raw: str) -> dict:
     """Parse FIREBASE_CREDENTIALS_JSON: the key file's JSON, or base64 of it.
 
@@ -96,7 +102,9 @@ class FirebaseService:
         FirebaseService.initialize()
 
         try:
-            decoded_token = auth.verify_id_token(id_token)
+            decoded_token = auth.verify_id_token(
+                id_token, clock_skew_seconds=TOKEN_CLOCK_SKEW_SECONDS
+            )
             return decoded_token
         except Exception as e:
             logger.error(f"Firebase token verification failed: {e}")

@@ -18,7 +18,7 @@ def test_firebase_verify_token_success():
         
         result = FirebaseService.verify_token(mock_token)
         
-        mock_verify.assert_called_once_with(mock_token)
+        mock_verify.assert_called_once_with(mock_token, clock_skew_seconds=30)
         assert result == mock_decoded
 
 def test_firebase_verify_token_failure():
