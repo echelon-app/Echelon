@@ -382,6 +382,24 @@ public final class APIService {
         }
     }
 
+    /// Suggestions for an onboarding field: kind is "skills", "majors" or "minors".
+    public func fetchVocabSuggestions(kind: String, query: String, limit: Int = 6) async throws -> VocabResponse {
+        guard var components = URLComponents(string: "\(baseURL)/api/vocab/\(kind)") else {
+            throw APIError.invalidURL
+        }
+        components.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+        guard let url = components.url else { throw APIError.invalidURL }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8.0
+        await applyAuthHeader(to: &request)
+        let (data, response) = try await session.data(for: request)
+        try validateResponse(response)
+        return try JSONDecoder().decode(VocabResponse.self, from: data)
+    }
+
     /// The `detail` string FastAPI puts in error responses, if present.
     static func errorDetail(from data: Data) -> String? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

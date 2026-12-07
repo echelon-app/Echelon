@@ -12,3 +12,9 @@ Employment and Training Administration (USDOL/ETA), used under the
 approved, endorsed, or tested these modifications. O\*NET® is a trademark of USDOL/ETA.
 
 Regenerate with `uv run python scripts/build_skill_vocab.py` (from `backend/`).
+
+## vt_majors.txt, vt_minors.txt
+
+Official Virginia Tech undergraduate major and minor names, read from
+https://www.vt.edu/academics/majors.html and https://www.vt.edu/academics/minors.html. Used to suggest majors
+and minors during onboarding. Regenerate with `uv run python scripts/build_vt_programs.py`.
