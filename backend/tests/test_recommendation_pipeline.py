@@ -57,6 +57,13 @@ def _make_sample_opp(opp_id: str, title: str, active: bool = True) -> Opportunit
     )
 
 
+@pytest.fixture(autouse=True)
+def no_vectors():
+    """Vector matching off unless a test opts in: the feed uses heuristic ranking."""
+    with patch("app.services.recommendation_service._listing_similarities", return_value=None) as m:
+        yield m
+
+
 @pytest.fixture
 def rerank_on(monkeypatch):
     """Enable the optional Gemini rerank path (off by default)."""

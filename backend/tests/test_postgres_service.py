@@ -240,3 +240,45 @@ class TestSwipesAndSaved:
         postgres_service.remove_saved_opportunity("uid-1", "b")
         postgres_service.remove_saved_opportunity("uid-1", "b")
         assert [o.id for o in postgres_service.get_saved_opportunities("uid-1")] == ["a"]
+
+
+@integration
+class TestEmbeddings:
+    MODEL = "gemini-embedding-001"
+
+    def test_listing_embeddings_round_trip_and_version(self, db):
+        postgres_service.save_opportunities([_opportunity("a"), _opportunity("b"), _opportunity("off", active=False)])
+        assert postgres_service.get_opportunity_embeddings_version(self.MODEL) == (0, None)
+
+        postgres_service.save_opportunity_embeddings(
+            [("a", [0.6, 0.8], "hash-a"), ("off", [1.0, 0.0], "hash-off")], self.MODEL
+        )
+        assert postgres_service.get_opportunity_embedding_hashes(["a", "b", "off"], self.MODEL) == {
+            "a": "hash-a", "off": "hash-off",
+        }
+        assert postgres_service.get_opportunity_embedding_hashes(["a"], "other-model") == {}
+        # Inactive listings are not served.
+        rows = postgres_service.get_active_opportunity_embeddings(self.MODEL)
+        assert [(i, [round(x, 4) for x in v]) for i, v in rows] == [("a", [0.6, 0.8])]
+
+        count, first = postgres_service.get_opportunity_embeddings_version(self.MODEL)
+        postgres_service.save_opportunity_embeddings([("b", [0.0, 1.0], "hash-b")], self.MODEL)
+        count2, second = postgres_service.get_opportunity_embeddings_version(self.MODEL)
+        assert (count, count2) == (1, 2) and second >= first
+
+    def test_upserting_a_listing_keeps_its_embedding(self, db):
+        postgres_service.save_opportunities([_opportunity("a")])
+        postgres_service.save_opportunity_embeddings([("a", [1.0, 0.0], "h")], self.MODEL)
+        postgres_service.save_opportunities([_opportunity("a", title="Renamed")])
+        assert postgres_service.get_opportunity_embedding_hashes(["a"], self.MODEL) == {"a": "h"}
+
+    def test_student_embedding_round_trip(self, db):
+        assert postgres_service.get_student_embedding("uid-1", self.MODEL) is None
+        postgres_service.save_student_profile("uid-1", StudentProfile(major="Biology"))
+        postgres_service.save_student_embedding("uid-1", [0.6, 0.8], self.MODEL, "h1")
+        vector, h = postgres_service.get_student_embedding("uid-1", self.MODEL)
+        assert [round(x, 4) for x in vector] == [0.6, 0.8] and h == "h1"
+        assert postgres_service.get_student_embedding("uid-1", "other-model") is None
+        # Saving the profile again leaves the embedding; the hash check decides staleness.
+        postgres_service.save_student_profile("uid-1", StudentProfile(major="Chemistry"))
+        assert postgres_service.get_student_embedding("uid-1", self.MODEL)[1] == "h1"

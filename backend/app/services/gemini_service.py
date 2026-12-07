@@ -56,14 +56,19 @@ def _retry_delay_seconds(exc: errors.APIError, attempt: int) -> float:
 
 
 def _generate_with_retry(client: genai.Client, max_retries: int = 3, **kwargs):
-    """Call generate_content, waiting and retrying on 429/503.
+    """Call generate_content with ``_call_with_retry``."""
+    return _call_with_retry(client.models.generate_content, max_retries=max_retries, **kwargs)
+
+
+def _call_with_retry(method, max_retries: int = 3, **kwargs):
+    """Call a Gemini client method, waiting and retrying on 429/503.
 
     Raises GeminiQuotaExhaustedError for daily quota errors instead of waiting.
     Other errors, and the last retryable one, propagate unchanged.
     """
     for attempt in range(max_retries + 1):
         try:
-            return client.models.generate_content(**kwargs)
+            return method(**kwargs)
         except errors.APIError as exc:
             if exc.code == 429 and _is_daily_quota(exc):
                 raise GeminiQuotaExhaustedError(
@@ -144,6 +149,56 @@ from pydantic import BaseModel as PydanticBaseModel
 
 class CareerTrackClassification(PydanticBaseModel):
     tracks: list[CareerTrackAffinity]
+
+
+# Embeddings for vector matching. 768 dims keeps storage small; gemini-embedding-001 batches
+# one vector per input (gemini-embedding-2 merges a plain list into one vector).
+EMBEDDING_MODEL = "gemini-embedding-001"
+EMBEDDING_DIMENSION = 768
+_EMBED_BATCH = 100
+
+# Asymmetric retrieval: students are the "query", listings the "documents".
+EMBED_TASK_QUERY = "RETRIEVAL_QUERY"
+EMBED_TASK_DOCUMENT = "RETRIEVAL_DOCUMENT"
+
+
+def embed_texts(texts: list[str], task_type: str) -> list[list[float]]:
+    """Embed texts with EMBEDDING_MODEL; returns one unit-length vector per input, in order.
+
+    Raises GeminiQuotaExhaustedError on a daily quota error and GeminiServiceError on any
+    other failure (after retrying 429/503).
+    """
+    if not texts:
+        return []
+    client = _get_client()
+    vectors: list[list[float]] = []
+    try:
+        for start in range(0, len(texts), _EMBED_BATCH):
+            batch = texts[start : start + _EMBED_BATCH]
+            response = _call_with_retry(
+                client.models.embed_content,
+                model=EMBEDDING_MODEL,
+                contents=batch,
+                config=types.EmbedContentConfig(
+                    task_type=task_type, output_dimensionality=EMBEDDING_DIMENSION
+                ),
+            )
+            embeddings = response.embeddings or []
+            if len(embeddings) != len(batch):
+                raise GeminiServiceError(
+                    f"Expected {len(batch)} embeddings, got {len(embeddings)}."
+                )
+            for e in embeddings:
+                values = list(e.values or [])
+                norm = sum(v * v for v in values) ** 0.5
+                # Reduced-dimension vectors aren't unit length; normalize so dot product = cosine.
+                vectors.append([v / norm for v in values] if norm else values)
+    except GeminiServiceError:
+        raise
+    except Exception as exc:
+        logger.error("Embedding failed: %s", exc)
+        raise GeminiServiceError("Gemini embedding failed. Check logs for details.") from exc
+    return vectors
 
 
 # Classification is a small structured task; a lite model answers in about a second, where

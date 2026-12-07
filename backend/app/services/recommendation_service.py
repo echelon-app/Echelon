@@ -9,7 +9,8 @@ from app.models.recommendation import (
     RecommendationResponseItem,
     RecommendationsResponse,
 )
-from app.services import candidate_retrieval, postgres_service, gemini_service
+from app.models.student import StudentProfile
+from app.services import candidate_retrieval, gemini_service, matching, postgres_service
 from app.services.candidate_retrieval import ScoredCandidate
 from app.services.eligibility_engine import evaluate_eligibility
 
@@ -39,8 +40,12 @@ def get_recommendations(uid: str, limit: int = 10) -> RecommendationsResponse:
         # Default empty preferences if none exist yet
         preferences = CareerPreferences()
 
-    # 2. Heuristic retrieval. 30 candidates leaves room for Gemini to rerank when it's enabled.
-    candidates = candidate_retrieval.score_candidates(profile, preferences, limit=30)
+    # 2. Retrieval: filter, then rank by embedding similarity when available, else by heuristic.
+    # 30 candidates leaves room for Gemini to rerank when it's enabled.
+    similarities = _listing_similarities(uid, profile)
+    candidates = candidate_retrieval.score_candidates(
+        profile, preferences, limit=30, similarities=similarities
+    )
 
     if not candidates:
         return RecommendationsResponse(student_id=uid, opportunities=[])
@@ -79,6 +84,30 @@ def display_score(raw_score: float) -> int:
     return round(100 * (1 - math.exp(-max(raw_score, 0.0) / _SCORE_SCALE)))
 
 
+def _listing_similarities(uid: str, profile: StudentProfile) -> dict[str, float] | None:
+    """Similarity of each embedded listing to the student, or None to fall back to the heuristic.
+
+    The student's embedding is reused while their profile text is unchanged, so a feed load
+    makes a Gemini call only the first time after the profile changes. Any failure falls back.
+    """
+    text = matching.profile_text(profile)
+    if not text:
+        return None
+    model = gemini_service.EMBEDDING_MODEL
+    try:
+        current_hash = matching.text_hash(text)
+        stored = postgres_service.get_student_embedding(uid, model)
+        if stored is not None and stored[1] == current_hash:
+            vector = stored[0]
+        else:
+            vector = gemini_service.embed_texts([text], gemini_service.EMBED_TASK_QUERY)[0]
+            postgres_service.save_student_embedding(uid, vector, model, current_hash)
+        return candidate_retrieval.listing_similarities(vector, model) or None
+    except Exception as exc:
+        logger.warning("Vector matching unavailable for %s, using heuristic ranking: %s", uid, exc)
+        return None
+
+
 def _humanize_track(track: str) -> str:
     return track.replace("_", " ")
 
@@ -103,6 +132,12 @@ def explain_candidate(candidate: ScoredCandidate) -> RecommendationResponseItem:
     if candidate.matched_interests:
         traits.append("interests")
         reasons.append(f"Matches your interests: {_listed(candidate.matched_interests)}.")
+    similar = (
+        candidate.similarity is not None
+        and candidate.similarity >= matching.STRONG_SIMILARITY
+    )
+    if not reasons and similar:
+        reasons.append("Closely related to your background and interests.")
     if not reasons:
         reasons.append(f"Open {opp.opportunity_type} at {opp.organization}.")
 
@@ -111,7 +146,11 @@ def explain_candidate(candidate: ScoredCandidate) -> RecommendationResponseItem:
 
     return RecommendationResponseItem(
         opportunity=opp,
-        score=display_score(candidate.score),
+        score=(
+            matching.similarity_to_score(candidate.match_value)
+            if candidate.match_value is not None
+            else display_score(candidate.score)
+        ),
         match_reason=" ".join(reasons),
         matched_traits=traits,
         gaps=gaps,
