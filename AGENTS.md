@@ -213,10 +213,11 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 - App Store launch work (Sign in with Apple, deployment, privacy manifest) is tracked in `AUTH_AND_DEPLOYMENT_ROADMAP.md`.
 - The 3-refreshes-per-hour limit is dropped. The feed hides already-swiped cards and shows a "caught up" state;
   only a basic per-user API rate limit stays. Don't implement `is_refresh` or refresh counting.
-- Onboarding is moving to resume-first: `POST /api/profile/parse` returns a `ParsedResume` for review and no
-  longer saves; the app saves the reviewed profile with `POST /api/profile`. The iOS rework (review screen, manual
-  fallback, Profile tab saving explicitly) is the next PR; until then the Profile tab's resume re-upload only
-  updates the phone's local copy.
+- Onboarding is resume-first (3 steps: upload → review → preferences). `POST /api/profile/parse` returns a
+  `ParsedResume` for review and never saves; the app saves the reviewed profile with `POST /api/profile` (major and
+  graduation year required). If parsing fails (503 when Gemini is busy or out of quota) or there's no resume, the
+  review step opens empty for manual entry. Reusable editor: `Views/Common/ChipGroupEditor.swift`. The Profile tab's
+  resume re-import saves explicitly after parsing.
 - The opportunity-detail AI chat is hidden behind a flag for the beta; AI coaching comes after it.
 - Resume PDFs will be stored in Firebase Storage (per-UID path), read and written only by the backend; Postgres
   keeps the pointer on the profile. Logins stay in Firebase Auth; all other app data goes in Postgres.

@@ -687,8 +687,18 @@ extension ProfileViewController: UIDocumentPickerDelegate {
                         if let coursework = parsed.coursework, !coursework.isEmpty {
                             MatchStore.shared.studentProfile.coursework = coursework
                         }
-                        MatchStore.shared.saveState()
+                        if let experience = parsed.experience, !experience.isEmpty {
+                            MatchStore.shared.studentProfile.experience = experience
+                        }
+                        MatchStore.shared.updateProfile(MatchStore.shared.studentProfile)
                         self.reloadProfileData()
+                    }
+                    // Parsing doesn't save on the backend; save the updated profile explicitly.
+                    let profile = await MainActor.run { MatchStore.shared.studentProfile }
+                    do {
+                        try await APIService.shared.updateStudentProfile(studentId: profile.id, profile: profile)
+                    } catch {
+                        print("PROFILE SYNC: resume re-import save failed: \(error.localizedDescription)")
                     }
                 }
             }
