@@ -182,6 +182,8 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
   which `.env` does not populate for the server (pydantic-settings doesn't export to `os.environ`). Don't rename either.
 - **`.env` leaks into tests**: `tests/test_config.py` expects `GEMINI_API_KEY` and `DATABRICKS_HOST` unset, so leave them out of `.env`.
 - **Process-env-only vars**: `GOOGLE_APPLICATION_CREDENTIALS` / `GOOGLE_CLOUD_PROJECT` (used by Firebase ADC) are not read from `.env`; prefer `FIREBASE_CREDENTIALS_PATH` (local) or `FIREBASE_CREDENTIALS_JSON` (hosts).
+- **Token clock skew**: Openship's clock has run ~9s behind Google's, which made fresh ID tokens fail with
+  "Token used too early". `FirebaseService.verify_token` allows `TOKEN_CLOCK_SKEW_SECONDS = 30`.
 - **iOS backend URL** comes from the `API_BASE_URL` build setting (both Debug and Release:
   `https://echelon-api.opsh.io`), exposed as Info.plist `APIBaseURL` and read by `APIService.resolveBaseURL`.
   For a local backend, set an `API_BASE_URL` environment variable in your Xcode scheme (Debug builds only; don't commit
