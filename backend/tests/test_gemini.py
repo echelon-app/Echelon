@@ -170,13 +170,24 @@ def _classify_with(mocker, side_effect, sleeps: list | None = None):
         return _gs.classify_opportunity(opp), mock_client, sleep
 
 
-def test_per_minute_429_waits_suggested_delay_then_succeeds(mocker):
+def _ok_response():
+    from app.models.opportunity import CareerTrackAffinity
+
     ok = MagicMock()
-    ok.parsed.tracks = ["parsed"]
+    ok.parsed = _gs.OpportunityClassification(
+        tracks=[CareerTrackAffinity(track="software_engineering", weight=1.0)],
+        opportunity_type="internship",
+        level="student",
+    )
+    return ok
+
+
+def test_per_minute_429_waits_suggested_delay_then_succeeds(mocker):
+    ok = _ok_response()
     result, client_, sleep = _classify_with(
         mocker, [_rate_limit_error("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), ok]
     )
-    assert result == ["parsed"]
+    assert result.tracks[0].track == "software_engineering"
     assert client_.models.generate_content.call_count == 2
     sleep.assert_called_once_with(40.0)
 
@@ -192,17 +203,16 @@ def test_daily_quota_429_raises_without_waiting(mocker):
 
 def test_503_without_retry_info_backs_off_exponentially(mocker):
     unavailable = genai_errors.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "busy"}})
-    ok = MagicMock()
-    ok.parsed.tracks = ["parsed"]
+    ok = _ok_response()
     result, _, sleep = _classify_with(mocker, [unavailable, unavailable, ok])
-    assert result == ["parsed"]
+    assert result.tracks[0].track == "software_engineering"
     assert [c.args[0] for c in sleep.call_args_list] == [5.0, 10.0]
 
 
 def test_gives_up_after_max_retries(mocker):
     err = _rate_limit_error("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", retry_delay="500s")
     result, client_, sleep = _classify_with(mocker, [err] * 4)
-    assert result == []
+    assert result is None
     assert client_.models.generate_content.call_count == 4
     assert [c.args[0] for c in sleep.call_args_list] == [90.0, 90.0, 90.0]  # capped
 
@@ -210,7 +220,7 @@ def test_gives_up_after_max_retries(mocker):
 def test_non_retryable_error_is_not_retried(mocker):
     bad = genai_errors.ClientError(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad"}})
     result, client_, sleep = _classify_with(mocker, [bad])
-    assert result == []
+    assert result is None
     assert client_.models.generate_content.call_count == 1
     sleep.assert_not_called()
 
@@ -280,3 +290,34 @@ def test_parse_resume_empty_result_is_an_error(mocker):
     empty.parsed = None
     with pytest.raises(_gs.GeminiServiceError):
         _parse_with(mocker, [empty])
+
+
+def test_classification_drops_unknown_tags_and_rescales_weights(mocker):
+    from app.models.opportunity import CareerTrackAffinity
+
+    raw = MagicMock()
+    raw.parsed = _gs.OpportunityClassification(
+        tracks=[
+            CareerTrackAffinity(track="Marketing_Communications", weight=0.6),
+            CareerTrackAffinity(track="made_up_track", weight=0.3),
+            CareerTrackAffinity(track="sales_business_development", weight=0.2),
+        ],
+        opportunity_type="Co-op",
+        level="senior",
+    )
+    result, _, _ = _classify_with(mocker, [raw])
+    assert [(t.track, t.weight) for t in result.tracks] == [
+        ("marketing_communications", 0.75),
+        ("sales_business_development", 0.25),
+    ]
+    assert result.opportunity_type == "co-op"
+    assert result.level is None
+
+
+def test_classification_prompt_offers_every_track_type_and_level(mocker):
+    from app.services import career_taxonomy
+
+    result, client_, _ = _classify_with(mocker, [_ok_response()])
+    prompt = client_.models.generate_content.call_args.kwargs["contents"]
+    for key in [*career_taxonomy.CAREER_TRACKS, *career_taxonomy.OPPORTUNITY_TYPES, *career_taxonomy.LEVELS]:
+        assert f"- {key}:" in prompt

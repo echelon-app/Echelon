@@ -69,7 +69,8 @@ def run_simulation():
     print("\n[3] AI Enrichment: Classifying Career Tracks...")
     for opp in filtered_opps:
         if opp.id in ["1", "3"]:
-            tracks = gemini_service.classify_opportunity(opp)
+            result = gemini_service.classify_opportunity(opp)
+            tracks = result.tracks if result else []
             opp.career_tracks = tracks
             print(f"    Classified [{opp.organization}] {opp.title} -> {[t.track for t in tracks]}")
 

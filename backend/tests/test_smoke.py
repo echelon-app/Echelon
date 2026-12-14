@@ -13,6 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.models.opportunity import CareerTrackAffinity
+from app.services.gemini_service import OpportunityClassification
 
 client = TestClient(app)
 
@@ -144,7 +146,7 @@ class TestCLIScriptsSmoke:
     def test_simulate_pipeline_script(self):
         from scripts.simulate_pipeline import run_simulation
 
-        mock_tracks = [MagicMock(track="software_engineering", weight=1.0)]
+        mock_tracks = [CareerTrackAffinity(track="software_engineering", weight=1.0)]
         mock_gemini_recs = [
             MagicMock(
                 opportunity=MagicMock(title="Mock Title", organization="Mock Org"),
@@ -156,7 +158,10 @@ class TestCLIScriptsSmoke:
 
         with (
             patch("app.ingestion.web_scraper.WebScraperAdapter.fetch_opportunities", return_value=[]),
-            patch("app.services.gemini_service.classify_opportunity", return_value=mock_tracks),
+            patch(
+                "app.services.gemini_service.classify_opportunity",
+                return_value=OpportunityClassification(tracks=mock_tracks),
+            ),
             patch("app.services.gemini_service.rerank_opportunities", return_value=mock_gemini_recs),
         ):
             run_simulation()

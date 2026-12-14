@@ -6,6 +6,7 @@ from google import genai
 from google.genai import errors, types
 
 from app.core.config import settings
+from app.services import career_taxonomy
 from app.models.opportunity import CareerTrackAffinity, Opportunity
 from app.models.recommendation import CareerPreferences, RecommendationResponseItem
 from app.models.student import ParsedResume, StudentProfile
@@ -188,8 +189,12 @@ def parse_resume(
 from pydantic import BaseModel as PydanticBaseModel
 
 
-class CareerTrackClassification(PydanticBaseModel):
+class OpportunityClassification(PydanticBaseModel):
+    """Career tracks and tags for one listing. Type and level are ``None`` when the model's answer wasn't usable."""
+
     tracks: list[CareerTrackAffinity]
+    opportunity_type: str | None = None
+    level: str | None = None
 
 
 # Embeddings for vector matching. 768 dims keeps storage small; gemini-embedding-001 batches
@@ -247,38 +252,33 @@ def embed_texts(texts: list[str], task_type: str) -> list[list[float]]:
 CLASSIFICATION_MODEL = "gemini-3.5-flash-lite"
 
 
-def classify_opportunity(opportunity: Opportunity) -> list[CareerTrackAffinity]:
-    """Classifies an opportunity into our internal taxonomy."""
+def classify_opportunity(opportunity: Opportunity) -> OpportunityClassification | None:
+    """Tag a listing with career tracks, a type and a level from ``career_taxonomy``.
+
+    Returns ``None`` when classification fails (raises GeminiQuotaExhaustedError on a daily quota error).
+    Unknown track IDs, types and levels in the answer are dropped.
+    """
     client = _get_client()
 
-    taxonomy = [
-        "software_engineering",
-        "ai_ml",
-        "data_science",
-        "data_engineering",
-        "cybersecurity",
-        "systems_infrastructure",
-        "cloud_devops",
-        "embedded_firmware",
-        "computer_hardware",
-        "robotics_autonomy",
-        "mobile_frontend",
-        "backend_platform",
-        "quant_fintech",
-        "research",
-    ]
+    def _listing(options: dict[str, str]) -> str:
+        return "\n".join(f"- {key}: {desc}" for key, desc in options.items())
 
-    prompt = f"""
-    You are an expert technical recruiter. Classify the following job posting into our career track taxonomy.
-    Distribute the affinity weights to sum to 1.0. Do not force it into one category if it crosses domains.
-    
-    Available Taxonomy:
-    {", ".join(taxonomy)}
-    
-    Job Title: {opportunity.title}
-    Company: {opportunity.organization}
-    Description: {opportunity.description}
-    """
+    prompt = f"""Tag this opportunity for a feed that shows Virginia Tech students of every major.
+
+Career tracks: pick the one to three tracks the work belongs to, with weights that sum to 1.0.
+{_listing(career_taxonomy.CAREER_TRACKS)}
+
+Opportunity type: pick one. The source listed it as "{opportunity.opportunity_type}"; keep that unless the
+text shows otherwise.
+{_listing(career_taxonomy.OPPORTUNITY_TYPES)}
+
+Level: who it is for. Pick one.
+{_listing(career_taxonomy.LEVELS)}
+
+Title: {opportunity.title}
+Organization: {opportunity.organization}
+Description: {opportunity.description}
+"""
 
     try:
         response = _generate_with_retry(
@@ -287,17 +287,22 @@ def classify_opportunity(opportunity: Opportunity) -> list[CareerTrackAffinity]:
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
-                response_schema=CareerTrackClassification,
+                response_schema=OpportunityClassification,
             ),
         )
-        if response.parsed and hasattr(response.parsed, "tracks"):
-            return response.parsed.tracks
-        return []
+        parsed = response.parsed
+        if not isinstance(parsed, OpportunityClassification):
+            return None
+        return OpportunityClassification(
+            tracks=career_taxonomy.clean_tracks(parsed.tracks),
+            opportunity_type=career_taxonomy.clean_tag(parsed.opportunity_type, career_taxonomy.OPPORTUNITY_TYPES),
+            level=career_taxonomy.clean_tag(parsed.level, career_taxonomy.LEVELS),
+        )
     except GeminiQuotaExhaustedError:
         raise
     except Exception as exc:
-        logger.error(f"Classification failed: {exc}")
-        return []
+        logger.error("Classification failed: %s", exc)
+        return None
 
 
 class RerankedCandidates(PydanticBaseModel):

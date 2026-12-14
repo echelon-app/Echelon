@@ -100,11 +100,11 @@ def run_ingestion_pipeline(
         passed_items = passed_items[:max_items]
         logger.info("Truncated to max_items=%d for processing.", max_items)
 
-    # 3. Classify with Gemini where career tracks are missing, and 4. upsert into Postgres.
+    # 3. Classify with Gemini (career tracks, type, level) where tags are missing, and 4. upsert into Postgres.
     # Saving every SAVE_BATCH_SIZE items means an interrupted run keeps what it already classified.
-    # Listings already stored with career tracks reuse them, so re-runs only spend Gemini quota on
-    # new or previously unclassified listings. If the daily quota runs out, the rest are saved
-    # unclassified and picked up by a later run.
+    # Listings already stored with career tracks and a level reuse their tags, so re-runs only spend
+    # Gemini quota on new listings and on ones classified before levels existed. If the daily quota
+    # runs out, the rest are saved unclassified and picked up by a later run.
     classified_count = 0
     reused_count = 0
     persisted_count = 0
@@ -119,19 +119,21 @@ def run_ingestion_pipeline(
             logger.error("Failed to read existing opportunities from Postgres: %s", exc)
             raise IngestionServiceError(f"Postgres lookup failed: {exc}") from exc
         for opp in batch:
-            if opp.career_tracks:
+            if opp.career_tracks and opp.level:
                 continue
             existing = stored.get(opp.id)
-            if existing is not None and existing.career_tracks:
-                opp.career_tracks = existing.career_tracks
+            if existing is not None and existing.career_tracks and existing.level:
+                _copy_tags(existing, opp)
                 reused_count += 1
                 continue
             if quota_exhausted:
                 continue
             try:
-                tracks = gemini_service.classify_opportunity(opp)
-                if tracks:
-                    opp.career_tracks = tracks
+                result = gemini_service.classify_opportunity(opp)
+                if result is not None and result.tracks:
+                    opp.career_tracks = result.tracks
+                    opp.opportunity_type = result.opportunity_type or opp.opportunity_type
+                    opp.level = result.level
                     classified_count += 1
             except gemini_service.GeminiQuotaExhaustedError as exc:
                 quota_exhausted = True
@@ -183,6 +185,13 @@ def run_ingestion_pipeline(
         "persisted": persisted_count,
     }
 
+
+
+def _copy_tags(stored: Opportunity, opp: Opportunity) -> None:
+    """Give a freshly scraped listing the classification already stored for it."""
+    opp.career_tracks = stored.career_tracks
+    opp.opportunity_type = stored.opportunity_type
+    opp.level = stored.level
 
 
 def _embed_batch(batch: list[Opportunity]) -> int:

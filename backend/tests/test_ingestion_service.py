@@ -7,6 +7,7 @@ import pytest
 from app.ingestion.base import BaseSourceAdapter
 from app.models.opportunity import CareerTrackAffinity, Opportunity
 from app.services.postgres_service import PostgresServiceError
+from app.services.gemini_service import OpportunityClassification
 from app.services.ingestion_service import IngestionServiceError, run_ingestion_pipeline
 
 
@@ -60,6 +61,10 @@ def _make_opp(
     )
 
 
+def _classified(tracks, opportunity_type="internship", level="student") -> OpportunityClassification:
+    return OpportunityClassification(tracks=tracks, opportunity_type=opportunity_type, level=level)
+
+
 class TestIngestionPipelineService:
     def test_run_ingestion_filters_and_persists(self):
         """Valid opportunities from any field pass filters, receive classification, and persist to Postgres."""
@@ -68,10 +73,10 @@ class TestIngestionPipelineService:
         opp_low_quality = _make_opp("bad-303", "SE", "X")  # Too short title/org
 
         adapter = MockAdapter([opp_valid_tech, opp_non_tech, opp_low_quality])
-        mock_tracks = [CareerTrackAffinity(track="software_engineering", weight=1.0)]
+        mock_result = _classified([CareerTrackAffinity(track="software_engineering", weight=1.0)])
 
         with (
-            patch("app.services.gemini_service.classify_opportunity", return_value=mock_tracks) as mock_classify,
+            patch("app.services.gemini_service.classify_opportunity", return_value=mock_result) as mock_classify,
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
@@ -96,7 +101,7 @@ class TestIngestionPipelineService:
         adapter = MockAdapter([dummy_1, dummy_2, dummy_3, valid_opp])
 
         with (
-            patch("app.services.gemini_service.classify_opportunity", return_value=[]),
+            patch("app.services.gemini_service.classify_opportunity", return_value=None),
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
@@ -132,7 +137,7 @@ class TestIngestionPipelineService:
         adapter = MockAdapter([valid_opp])
 
         with (
-            patch("app.services.gemini_service.classify_opportunity", return_value=[]),
+            patch("app.services.gemini_service.classify_opportunity", return_value=None),
             patch(
                 "app.services.postgres_service.save_opportunities",
                 side_effect=PostgresServiceError("Warehouse unreachable"),
@@ -159,7 +164,7 @@ class TestIncrementalPersistence:
         """Opportunities are upserted every SAVE_BATCH_SIZE items, not once at the end."""
         adapter = MockAdapter(self._tech_opps(25))
         with (
-            patch("app.services.gemini_service.classify_opportunity", return_value=[]),
+            patch("app.services.gemini_service.classify_opportunity", return_value=None),
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
@@ -172,7 +177,7 @@ class TestIncrementalPersistence:
         """A failed save raises, but batches saved before it stay saved and later ones aren't classified."""
         adapter = MockAdapter(self._tech_opps(25))
         with (
-            patch("app.services.gemini_service.classify_opportunity", return_value=[]) as mock_classify,
+            patch("app.services.gemini_service.classify_opportunity", return_value=None) as mock_classify,
             patch(
                 "app.services.postgres_service.save_opportunities",
                 side_effect=[None, PostgresServiceError("connection lost")],
@@ -187,18 +192,23 @@ class TestIncrementalPersistence:
 
 
 class TestQuotaAwareClassification:
-    def test_reuses_stored_career_tracks(self, no_stored_opportunities):
-        """Listings already stored with tracks are not sent to Gemini again."""
+    def test_reuses_stored_tags(self, no_stored_opportunities):
+        """Listings already stored with tracks and a level keep their tags and aren't sent to Gemini again."""
         stored_tracks = [CareerTrackAffinity(track="ai_ml", weight=1.0)]
         known = _make_opp("known-1", "Machine Learning Intern", "Known Co", apply_url="https://example.com/a/1")
-        new = _make_opp("new-1", "Software Engineering Intern", "New Co", apply_url="https://example.com/a/2")
+        new = _make_opp("new-1", "Marketing Coordinator", "New Co", apply_url="https://example.com/a/2")
         no_stored_opportunities.return_value = {
-            "known-1": known.model_copy(update={"career_tracks": stored_tracks})
+            "known-1": known.model_copy(
+                update={"career_tracks": stored_tracks, "opportunity_type": "co-op", "level": "student"}
+            )
         }
         adapter = MockAdapter([known, new])
-        new_tracks = [CareerTrackAffinity(track="software_engineering", weight=1.0)]
+        new_tracks = [CareerTrackAffinity(track="marketing_communications", weight=1.0)]
         with (
-            patch("app.services.gemini_service.classify_opportunity", return_value=new_tracks) as mock_classify,
+            patch(
+                "app.services.gemini_service.classify_opportunity",
+                return_value=_classified(new_tracks, opportunity_type="job", level="entry_level"),
+            ) as mock_classify,
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
@@ -207,8 +217,48 @@ class TestQuotaAwareClassification:
         assert [c.args[0].id for c in mock_classify.call_args_list] == ["new-1"]
         assert results["total_reused"] == 1
         assert results["total_classified"] == 1
-        saved = {o.id: o.career_tracks for o in mock_save.call_args[0][0]}
-        assert saved == {"known-1": stored_tracks, "new-1": new_tracks}
+        saved = {o.id: (o.career_tracks, o.opportunity_type, o.level) for o in mock_save.call_args[0][0]}
+        assert saved == {
+            "known-1": (stored_tracks, "co-op", "student"),
+            "new-1": (new_tracks, "job", "entry_level"),
+        }
+
+    def test_reclassifies_stored_listings_without_a_level(self, no_stored_opportunities):
+        """Listings classified before levels existed are classified again."""
+        old = _make_opp("old-1", "Accounting Intern", "Old Co", apply_url="https://example.com/a/3")
+        no_stored_opportunities.return_value = {
+            "old-1": old.model_copy(update={"career_tracks": [CareerTrackAffinity(track="research", weight=1.0)]})
+        }
+        new_tracks = [CareerTrackAffinity(track="accounting_audit", weight=1.0)]
+        with (
+            patch("app.services.gemini_service.classify_opportunity", return_value=_classified(new_tracks)) as mock_classify,
+            patch("app.services.postgres_service.save_opportunities") as mock_save,
+            patch("app.services.ingestion_service.get_adapters_for_source",
+                  return_value=[("simplify", MockAdapter([old]))]),
+        ):
+            results = run_ingestion_pipeline(source="simplify")
+
+        assert mock_classify.call_count == 1
+        assert results["total_reused"] == 0
+        saved = mock_save.call_args[0][0][0]
+        assert (saved.career_tracks, saved.level) == (new_tracks, "student")
+
+    def test_keeps_source_type_when_classifier_gives_none(self):
+        opp = _make_opp("grant-1", "Undergraduate Research Grant", "Virginia Tech", opp_type="grant",
+                        apply_url="https://example.com/a/4")
+        result = OpportunityClassification(
+            tracks=[CareerTrackAffinity(track="research", weight=1.0)], opportunity_type=None, level=None
+        )
+        with (
+            patch("app.services.gemini_service.classify_opportunity", return_value=result),
+            patch("app.services.postgres_service.save_opportunities") as mock_save,
+            patch("app.services.ingestion_service.get_adapters_for_source",
+                  return_value=[("vt", MockAdapter([opp]))]),
+        ):
+            run_ingestion_pipeline(source="vt")
+
+        saved = mock_save.call_args[0][0][0]
+        assert (saved.opportunity_type, saved.level) == ("grant", None)
 
     def test_daily_quota_stops_classification_but_saves_everything(self):
         """After a daily-quota error, remaining listings are saved unclassified without more Gemini calls."""
@@ -223,7 +273,7 @@ class TestQuotaAwareClassification:
         with (
             patch(
                 "app.services.gemini_service.classify_opportunity",
-                side_effect=[tracks, GeminiQuotaExhaustedError("daily quota")],
+                side_effect=[_classified(tracks), GeminiQuotaExhaustedError("daily quota")],
             ) as mock_classify,
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source",
@@ -249,7 +299,7 @@ class TestEmbeddingDuringIngestion:
 
     def _run(self, opps):
         with (
-            patch("app.services.gemini_service.classify_opportunity", return_value=[]),
+            patch("app.services.gemini_service.classify_opportunity", return_value=None),
             patch("app.services.postgres_service.save_opportunities"),
             patch("app.services.ingestion_service.get_adapters_for_source",
                   return_value=[("simplify", MockAdapter(opps))]),

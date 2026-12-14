@@ -263,7 +263,7 @@ _OPPORTUNITY_COLUMNS = (
     "source_name", "source_age", "active", "first_seen_at", "last_seen_at",
     "skills", "interests", "eligibility", "majors", "class_years",
     "school_restrictions", "eligibility_notes", "degree_levels",
-    "work_authorization_requirements", "career_tracks", "location", "remote_status",
+    "work_authorization_requirements", "career_tracks", "level", "location", "remote_status",
     "time_commitment", "compensation", "deadline", "apply_url", "contact_name",
     "contact_email",
 )

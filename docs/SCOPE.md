@@ -61,6 +61,7 @@ Each item lists what "done" means.
 ### 4.2 Profile and onboarding
 - **All-majors taxonomy.** Career tracks cover every VT college, not just tech. Done when a student in any
   major gets relevant tracks from onboarding and resume parsing.
+  The taxonomy and listing classification are done (1.31); students don't get tracks yet.
 - **Preferences in onboarding:** role types (internship, entry-level, experienced, research, campus program),
   locations (including remote), whether to show roles above their level, a paid-only toggle, and skills.
   Editable later in Profile settings.
@@ -81,6 +82,7 @@ Each item lists what "done" means.
 - **New sources:** more VT department and college pages (research, scholarships, campus programs) and at least one
   public feed beyond SimplifyJobs that covers non-tech roles.
 - **Tags:** every opportunity has a type, a level and a location (or remote), so the feed filters work.
+  Type and level are set by classification at ingestion (1.31).
 - **All-majors filter:** replace the tech-only filter with one that keeps quality rules but allows every field.
   Done in 1.30.
 - **Target before launch:** a working number of active, non-expired listings outside tech (to be agreed; see
