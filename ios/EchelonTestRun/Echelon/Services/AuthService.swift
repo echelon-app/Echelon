@@ -317,26 +317,26 @@ final class AuthService: ObservableObject {
     
     // MARK: - Delete Account
     
+    /// Deletes the account: the backend removes the student's data and their Firebase user. Local
+    /// data is cleared only after that succeeds; on failure the error is thrown and nothing changes.
     func deleteAccount() async throws {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         
-        let uid = userUID ?? "anonymous"
-        
-        // 1. Delete on backend
-        _ = try? await APIService.shared.deleteAccount(studentId: uid)
-        
-        // 2. Delete Firebase Auth user if present
-        if let user = currentUser {
-            do {
-                try await user.delete()
-            } catch {
-                print("Firebase delete: \(error.localizedDescription)")
+        do {
+            try await APIService.shared.deleteAccount()
+        } catch {
+            if case APIError.requestFailed(_, let message) = error {
+                self.errorMessage = message
+            } else {
+                self.errorMessage = "We couldn't delete your account. Check your connection and try again."
             }
+            throw error
         }
         
-        // 3. Clear all local application data and stores
+        // The Firebase user is gone, so only the local session is left to end.
+        try? Auth.auth().signOut()
         MatchStore.shared.clearAllData()
         
         self.currentUser = nil

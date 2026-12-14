@@ -109,3 +109,16 @@ class FirebaseService:
         except Exception as e:
             logger.error(f"Firebase token verification failed: {e}")
             raise FirebaseServiceError("Invalid or expired authentication token") from e
+
+    @staticmethod
+    def delete_user(uid: str) -> None:
+        """Delete a Firebase Auth user. Already-deleted users count as success."""
+        FirebaseService.initialize()
+
+        try:
+            auth.delete_user(uid)
+        except auth.UserNotFoundError:
+            logger.info("Firebase user %s was already deleted", uid)
+        except Exception as e:
+            logger.error("Failed to delete Firebase user %s: %s", uid, e)
+            raise FirebaseServiceError("Failed to delete the sign-in account.") from e

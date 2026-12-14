@@ -23,7 +23,7 @@ them. It covers internships, entry-level and experienced roles, research and cam
 | Area | Done | Missing for the beta |
 |---|---|---|
 | Auth | Firebase Auth (email, phone, Google); backend verifies ID tokens (30s clock-skew tolerance); credentials on Openship via `FIREBASE_CREDENTIALS_JSON`; demo login removed | Sign in with Apple; phone test numbers |
-| Onboarding & profile | Resume-first 3-step flow (upload → review → preferences); parse returns a reviewable `ParsedResume` and never saves; skills/courses standardized (O\*NET); suggestions and checks for skills, VT majors/minors, course codes, places | Role types, paid-only, above-level toggles; stored resume PDF (Firebase Storage); `DELETE /api/profile`; Profile Settings still uses older editors |
+| Onboarding & profile | Resume-first 3-step flow (upload → review → preferences); parse returns a reviewable `ParsedResume` and never saves; skills/courses standardized (O\*NET); suggestions and checks for skills, VT majors/minors, course codes, places | Role types, paid-only, above-level toggles; stored resume PDF (Firebase Storage); Profile Settings still uses older editors |
 | Feed | Gemini reranking off by default; vector matching (`gemini-embedding-001`) + heuristic nudge; swiped listings excluded; "Load More" / "all caught up"; no refresh limit; sample cards removed | Type, level and paid filters (work mode and location done); per-user API rate limit; score scale tuning; less repetitive reasons |
 | Swipes & matches | `POST /api/swipes`, `/api/saved`; Matches screen | `POST /api/opportunities/{id}/apply` (iOS already calls it, gets 404) |
 | Content | SimplifyJobs + 1 VT page; classification on `gemini-3.5-flash-lite` with retries, quota handling, reuse; embeddings at ingestion; ~26 listings on Openship | Many more listings; non-tech sources (VT departments, public feeds); type/level tags; all-majors taxonomy |
@@ -160,8 +160,8 @@ Merged and deployed through PR #17. Suggested order for the next sessions:
    and use them as feed filters (done in 1.24: work mode and location). Type, level and paid filters wait for
    listings that carry those fields and for the onboarding toggles (§4.2).
 4. **Application tracking:** `POST /api/opportunities/{id}/apply` and statuses (§4.5).
-5. **Account deletion:** `DELETE /api/profile` removing profile, swipes, saves (§4.7). Deleting an account today
-   leaves its backend data behind.
+5. **Account deletion:** `DELETE /api/profile` removing profile, swipes, saves (§4.7). Done in 1.26: the backend
+   also deletes the Firebase user; applications, device tokens and the resume PDF join it when they exist.
 6. **Hide the AI chat** behind a flag for the beta (§5).
 7. **Notifications** (§4.6), **Sign in with Apple** and the **privacy manifest** (§4.7), **TestFlight** (§4.8).
 

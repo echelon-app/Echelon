@@ -180,6 +180,29 @@ class TestCareerPreferences:
 
 
 @integration
+class TestDeleteStudentData:
+    def test_removes_only_that_students_rows(self, db):
+        postgres_service.save_opportunity(_opportunity())
+        for uid in ("uid-1", "uid-2"):
+            postgres_service.save_student_profile(uid, StudentProfile(major="Biology"))
+            postgres_service.save_career_preferences(uid, CareerPreferences(work_modes=["Remote"]))
+            postgres_service.save_swipe(uid, "opp-1", "right")
+            postgres_service.save_saved_opportunity(uid, "opp-1")
+
+        postgres_service.delete_student_data("uid-1")
+        postgres_service.delete_student_data("uid-1")  # nothing left: still fine
+
+        assert postgres_service.get_student_profile("uid-1") is None
+        assert postgres_service.get_career_preferences("uid-1") is None
+        assert postgres_service.get_swiped_opportunity_ids("uid-1") == set()
+        assert postgres_service.get_saved_opportunities("uid-1") == []
+        assert postgres_service.get_student_profile("uid-2") is not None
+        assert postgres_service.get_swiped_opportunity_ids("uid-2") == {"opp-1"}
+        assert len(postgres_service.get_saved_opportunities("uid-2")) == 1
+        assert postgres_service.get_opportunity("opp-1") is not None
+
+
+@integration
 class TestOpportunities:
     def test_round_trip(self, db):
         opp = _opportunity()
