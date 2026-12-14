@@ -177,6 +177,7 @@ Smaller follow-ups:
 - Profile Settings: reuse `ChipGroupEditor`/`ProgramField`; show parse errors instead of failing silently.
 - iOS guesses graduation year from class year with fixed years (`ParsedResumeData` decoding); make it relative or drop it.
 - Tune the similarity → "% match" scale (top matches show 100%); make "Closely related…" reasons more specific.
+  Done in 1.36 (re-measured on all-majors listings; badge capped at 97; reason names the listing's career track).
 - Compare `gemini-3.5-flash-lite` vs `gemini-3.8-flash` for resume parsing once billing is on.
 - Remove legacy Databricks code and the old LAN-IP ATS exception in `Info.plist`.
 - Per-user API rate limit (§4.3); Openship DB backups.

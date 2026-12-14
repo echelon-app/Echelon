@@ -144,10 +144,11 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
    `match_value` = similarity + heuristic nudge (0.01/point, capped at 0.05); unembedded listings go last. Ties: newest
    `first_seen_at` first. Returns `ScoredCandidate`s that keep the matched tracks, skills, interests and similarity.
 4. By default (`GEMINI_RERANK_ENABLED` unset/false) there are no generation calls: `explain_candidate` turns each
-   `ScoredCandidate` into a card. `score` is `matching.similarity_to_score(match_value)` (similarity 0.50-0.70 → 0-100)
+   `ScoredCandidate` into a card. `score` is `matching.similarity_to_score(match_value)` (piecewise-linear `SCORE_ANCHORS`,
+   0.55 → 25, 0.65 → 75, capped at 97)
    or, without vectors, the heuristic mapped to 0-100; both follow the ranking order. `match_reason`,
    `matched_traits`, `career_track_fit` and `gaps` come only from real overlaps; with no overlap, similarity ≥ 0.62
-   says "Closely related to your background and interests.", otherwise "Open {type} at {organization}."
+   says "Closely related to your background: {the listing's main career track}.", otherwise "Open {type} at {organization}."
    With `GEMINI_RERANK_ENABLED=true`, `gemini_service.rerank_opportunities` reranks and writes explanations instead
    (one `gemini-3.8-flash` call per feed load).
 5. Re-attach eligibility status and notes, truncate to `limit`.
