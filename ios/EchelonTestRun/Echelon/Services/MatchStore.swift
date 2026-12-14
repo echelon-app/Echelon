@@ -197,10 +197,22 @@ public final class MatchStore: ObservableObject {
         }
     }
     
+    /// Brings in what the backend stores without losing what only the device keeps (name, GPA,
+    /// degree, pay target, resume file). If the backend is missing the device's work modes or
+    /// locations (profiles saved before it stored them), saves the profile again so the feed uses them.
     public func syncProfileWithBackend() {
         Task {
-            if let profile = try? await APIService.shared.fetchCurrentProfile() {
-                self.updateProfile(profile)
+            guard let backend = try? await APIService.shared.fetchCurrentProfile() else { return }
+            let merged = self.studentProfile.merging(backend)
+            if merged != self.studentProfile {
+                self.updateProfile(merged)
+            }
+            if backend.graduationYear != nil, merged.hasPreferencesMissing(from: backend) {
+                do {
+                    try await APIService.shared.updateStudentProfile(studentId: merged.id, profile: merged)
+                } catch {
+                    print("PROFILE SYNC: re-saving preferences failed: \(error.localizedDescription)")
+                }
             }
         }
     }
