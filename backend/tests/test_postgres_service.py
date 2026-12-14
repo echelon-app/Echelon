@@ -255,6 +255,17 @@ class TestOpportunities:
         assert len(postgres_service.get_active_opportunities(limit=1)) == 1
         assert {o.id for o in postgres_service.list_opportunities()} == {"a", "b", "c"}
 
+    def test_active_listings_newest_first_without_excluded(self, db):
+        postgres_service.save_opportunities([
+            _opportunity("old", first_seen_at=datetime(2026, 10, 1, tzinfo=timezone.utc)),
+            _opportunity("new", first_seen_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+            _opportunity("mid", first_seen_at=datetime(2026, 11, 1, tzinfo=timezone.utc)),
+            _opportunity("closed", active=False),
+        ])
+        assert [o.id for o in postgres_service.get_active_opportunities()] == ["new", "mid", "old"]
+        assert [o.id for o in postgres_service.get_active_opportunities(exclude_ids={"mid"})] == ["new", "old"]
+        assert [o.id for o in postgres_service.get_active_opportunities(limit=2)] == ["new", "mid"]
+
     def test_get_by_ids_returns_only_stored(self, db):
         postgres_service.save_opportunities([_opportunity("a"), _opportunity("b")])
         found = postgres_service.get_opportunities_by_ids(["a", "missing"])

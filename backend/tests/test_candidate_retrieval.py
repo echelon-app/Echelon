@@ -11,7 +11,7 @@ import pytest
 from app.models.opportunity import CareerTrackAffinity, Opportunity
 from app.models.recommendation import CareerPreferences
 from app.models.student import StudentProfile
-from app.services.candidate_retrieval import get_top_candidates
+from app.services.candidate_retrieval import score_candidates, get_top_candidates
 
 
 def _make_opp(
@@ -119,6 +119,12 @@ class TestCandidateRetrieval:
         mock_get_active.assert_called_once()
         assert len(candidates) == 2
         assert candidates[0].id in ("db-opp-1", "db-opp-2")
+
+    def test_asks_postgres_for_every_active_listing_minus_excluded(self):
+        with patch("app.services.postgres_service.get_active_opportunities", return_value=[]) as mock_get_active:
+            score_candidates(StudentProfile(), CareerPreferences(), exclude_ids={"swiped-1"})
+
+        mock_get_active.assert_called_once_with(exclude_ids={"swiped-1"})
 
     def test_filters_expired_opportunities(self):
         profile = StudentProfile()

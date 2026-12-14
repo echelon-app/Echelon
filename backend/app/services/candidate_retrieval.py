@@ -89,7 +89,7 @@ def score_candidates(
     """
 
     if all_opportunities is None:
-        all_opportunities = postgres_service.get_active_opportunities()
+        all_opportunities = postgres_service.get_active_opportunities(exclude_ids=exclude_ids)
 
     scored_candidates: list[ScoredCandidate] = []
 

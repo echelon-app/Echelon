@@ -390,12 +390,22 @@ def deactivate_missing_opportunities(source_name: str, seen_ids: list[str]) -> i
         return cur.rowcount
 
 
-def get_active_opportunities(limit: int = 500) -> list[Opportunity]:
-    """Return up to ``limit`` active opportunities."""
+def get_active_opportunities(
+    limit: int | None = None, exclude_ids: set[str] | list[str] | None = None
+) -> list[Opportunity]:
+    """Return active opportunities, newest first, leaving out ``exclude_ids``; all of them unless ``limit`` is set.
+
+    The feed ranks every listing it gets, so it reads them all rather than an arbitrary subset.
+    """
     with _connection() as conn:
         rows = conn.execute(
-            f"SELECT {_OPP_SELECT_COLS} FROM opportunities o WHERE o.active LIMIT %s",
-            (limit,),
+            f"""
+            SELECT {_OPP_SELECT_COLS} FROM opportunities o
+            WHERE o.active AND NOT (o.id = ANY(%s))
+            ORDER BY o.first_seen_at DESC NULLS LAST, o.id
+            LIMIT %s
+            """,
+            (list(exclude_ids or []), limit),
         ).fetchall()
     return _rows_to_opportunities(rows)
 
