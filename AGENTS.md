@@ -215,6 +215,18 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
   lacks the device's work modes or locations, the app saves the profile again.
 - Trust code and `docs/API_CONTRACTS.md` over other docs; `docs/BACKEND_HANDOFF_TODOS.md` lists work iOS already expects.
 
+## iOS UI copy and design
+
+- Copy is part of the design. Write it from the student's side, in active voice and plain conversational words:
+  buttons name what they do ("Save profile", not "Submit"), and every empty, error and loading state says what
+  happened and what the student can do next (the feed's "all caught up" and Try Again states are the model).
+- Prefer native iOS patterns (navigation, sheets, SF Symbols, system fonts and colors) over web-style layouts;
+  students expect the app to behave like other iPhone apps.
+- Keep each screen to one focal element and cut decoration that doesn't help a student decide or act.
+  Animate in response to what the student does (swipes, taps, saves), not on every appearance.
+- Support Dynamic Type, VoiceOver labels on icon-only buttons, dark mode, and Reduce Motion; a screen isn't done
+  until it reads correctly at a large text size.
+
 ## In progress / planned
 
 Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOPE.md).
