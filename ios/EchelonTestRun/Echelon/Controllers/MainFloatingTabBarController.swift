@@ -5,7 +5,7 @@ class MainFloatingTabBarController: UIViewController, FloatingTabBarDelegate {
     
     private let exploreVC = ExploreViewController()
     private let matchesVC = MatchesViewController()
-    private let chatsVC = ChatsViewController()
+    private lazy var chatsVC = ChatsViewController()
     private let profileVC = ProfileViewController()
     
     private var viewControllers: [UIViewController] = []
@@ -28,7 +28,10 @@ class MainFloatingTabBarController: UIViewController, FloatingTabBarDelegate {
     }
     
     private func setupControllers() {
-        viewControllers = [exploreVC, matchesVC, chatsVC, profileVC]
+        // Same order as the tabs in FloatingTabBarView.
+        viewControllers = FeatureFlags.aiChatEnabled
+            ? [exploreVC, matchesVC, chatsVC, profileVC]
+            : [exploreVC, matchesVC, profileVC]
     }
     
     private func setupBindings() {
