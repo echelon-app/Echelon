@@ -101,7 +101,9 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
   `from app.services import postgres_service` and call `postgres_service.get_student_profile(uid)`.
   - Provider services `gemini_service.py`, `postgres_service.py`, `firebase.py` (and legacy `databricks_service.py`) must not import or instantiate each other.
   - Orchestrators combine providers: `recommendation_service.py`, `echelon_agent_service.py`,
-    `ingestion_service.py`, `candidate_retrieval.py`, `profile_service.py` (resume parse for review, profile save).
+    `ingestion_service.py`, `candidate_retrieval.py`, `profile_service.py` (resume parse for review, profile save),
+    `account_service.py` (`DELETE /api/profile`: `postgres_service.delete_student_data`, then the Firebase user via
+    `FirebaseService.delete_user`). A new per-student table must be added to `_STUDENT_DATA_TABLES` in `postgres_service`.
     `eligibility_engine.py`, `feed_filters.py`, `matching.py`, `profile_normalizer.py` and `vocab_service.py` are pure logic.
   - `vocab_service` powers `GET /api/vocab/{skills|majors|minors}` (onboarding suggestions) from bundled data:
     O*NET names with occupation counts, and `app/data/vt_majors.txt` / `vt_minors.txt` (rebuild with
@@ -199,8 +201,7 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
   `https://echelon-api.opsh.io`), exposed as Info.plist `APIBaseURL` and read by `APIService.resolveBaseURL`.
   For a local backend, set an `API_BASE_URL` environment variable in your Xcode scheme (Debug builds only; don't commit
   scheme changes). `Info.plist` still has an ATS exception for an old LAN IP.
-- **iOS calls endpoints the backend lacks**: `POST /api/opportunities/{id}/apply`, `POST /api/chat` (fallback),
-  `DELETE /api/profile`, `DELETE /api/students/{id}`.
+- **iOS calls endpoints the backend lacks**: `POST /api/opportunities/{id}/apply`, `POST /api/chat` (fallback).
 - iOS mixes UIKit (`Controllers/`, `MainFloatingTabBarController` is the tab shell) and SwiftUI (`Views/`).
   Firebase is configured in `EchelonApp.swift` (`FirebaseApp.configure()` from `GoogleService-Info.plist`).
 - `GoogleService-Info.plist` is often locally modified; don't commit changes to it casually.

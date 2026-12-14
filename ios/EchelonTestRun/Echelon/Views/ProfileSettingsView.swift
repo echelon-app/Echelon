@@ -144,6 +144,17 @@ public struct ProfileSettingsView: View {
             } message: {
                 Text("Are you sure you want to permanently delete your account? All your matches, applications, and saved preferences will be erased. This action cannot be undone.")
             }
+            .alert(
+                "Couldn't Delete Account",
+                isPresented: Binding(
+                    get: { errorMessage != nil },
+                    set: { if !$0 { errorMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
             .onAppear {
                 loadProfileData()
             }
@@ -885,7 +896,7 @@ public struct ProfileSettingsView: View {
             } catch {
                 await MainActor.run {
                     self.isDeletingAccount = false
-                    self.errorMessage = error.localizedDescription
+                    self.errorMessage = AuthService.shared.errorMessage ?? error.localizedDescription
                 }
             }
         }

@@ -120,6 +120,19 @@ replaces it. Other fields the app sends (`name`, `degree`, `gpa`, `compensation_
 
 Response: the saved `ProfileResponse` (same shape as `GET /api/profile/me`).
 
+## DELETE /api/profile
+
+Requires: `Authorization: Bearer <Firebase ID Token>`
+
+Deletes the authenticated student's account: profile, preferences, swipes and saved opportunities, then the
+Firebase Auth user (server-side, so no recent sign-in is needed). Data is deleted first, so a failure never leaves
+data behind for a deleted sign-in. Safe to retry; deleting an account that is already gone succeeds.
+
+Response: `204 No Content`. The app should then sign out locally and clear its stored data.
+
+Errors:
+- `500` `"Failed to delete account. Please try again."` (nothing is cleared locally; retry)
+
 ## GET /api/vocab/{kind}
 
 Requires: `Authorization: Bearer <Firebase ID Token>`

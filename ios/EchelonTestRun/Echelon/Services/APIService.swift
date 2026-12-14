@@ -454,31 +454,25 @@ public final class APIService {
         print("PROFILE SYNC: success")
     }
     
-    public func deleteAccount(studentId: String) async throws {
-        // First try DELETE /api/profile with Bearer token
-        if let url = URL(string: "\(baseURL)/api/profile") {
-            var request = URLRequest(url: url)
-            request.httpMethod = "DELETE"
-            request.timeoutInterval = 10.0
-            await applyAuthHeader(to: &request)
-            
-            if let (_, response) = try? await session.data(for: request),
-               let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-                return
-            }
-        }
-        
-        // Fallback: DELETE /api/students/{studentId}
-        guard let url = URL(string: "\(baseURL)/api/students/\(studentId)") else {
+    /// Deletes the signed-in student's account on the backend: their data and their Firebase sign-in.
+    /// Safe to retry. Throws `requestFailed` with the backend's message when it fails.
+    public func deleteAccount() async throws {
+        guard let url = URL(string: "\(baseURL)/api/profile") else {
             throw APIError.invalidURL
         }
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
-        request.timeoutInterval = 10.0
+        request.timeoutInterval = 15.0
         await applyAuthHeader(to: &request)
-        
-        let (_, response) = try await session.data(for: request)
-        try validateResponse(response)
+
+        let (data, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+        guard (200...299).contains(httpResponse.statusCode) else {
+            let message = Self.errorDetail(from: data) ?? "We couldn't delete your account. Please try again."
+            throw APIError.requestFailed(statusCode: httpResponse.statusCode, message: message)
+        }
     }
     
     // MARK: - Auth Verification

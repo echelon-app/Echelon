@@ -193,6 +193,23 @@ def get_student_profile(firebase_uid: str) -> Optional[StudentProfile]:
     return StudentProfile(**row) if row else None
 
 
+# Every table holding a student's data, keyed by Firebase UID. Add new per-student tables here
+# so account deletion removes them too.
+_STUDENT_DATA_TABLES = (
+    ("swipes", "student_id"),
+    ("saved_opportunities", "student_id"),
+    ("career_preferences", "firebase_uid"),
+    ("student_profiles", "firebase_uid"),
+)
+
+
+def delete_student_data(firebase_uid: str) -> None:
+    """Delete everything stored for a student, in one transaction. No-op if there is nothing."""
+    with _connection() as conn:
+        for table, column in _STUDENT_DATA_TABLES:
+            conn.execute(f"DELETE FROM {table} WHERE {column} = %s", (firebase_uid,))
+
+
 # ---------------------------------------------------------------------------
 # Career preferences
 # ---------------------------------------------------------------------------
