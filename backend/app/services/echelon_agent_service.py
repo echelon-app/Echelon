@@ -44,12 +44,14 @@ def handle_chat(uid: str, user_message: str) -> AgentChatResponse:
 
     updated = False
     if update_response.updated_preferences:
-        # Work modes and locations are the student's own settings (POST /api/profile): the
-        # agent can add locations it learned but can't remove any or change work modes.
+        # Work modes, locations, role types and the level toggle are the student's own settings
+        # (POST /api/profile): the agent can add locations it learned but can't change the rest.
         learned = update_response.updated_preferences
         new_prefs = learned.model_copy(
             update={
                 "work_modes": preferences.work_modes,
+                "preferred_role_types": preferences.preferred_role_types,
+                "include_above_level": preferences.include_above_level,
                 "preferred_locations": profile_normalizer.normalize_locations(
                     preferences.preferred_locations + learned.preferred_locations
                 ),

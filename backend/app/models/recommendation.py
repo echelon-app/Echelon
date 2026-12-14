@@ -20,10 +20,13 @@ class CareerPreferences(BaseModel):
     career_tracks: list[CareerTrackAffinity] = Field(default_factory=list)
 
     # Explicit preferences
+    # Set only by the student (POST /api/profile): keys of career_taxonomy.ROLE_TYPE_CHOICES.
     preferred_role_types: list[str] = Field(default_factory=list)
     preferred_locations: list[str] = Field(default_factory=list)
     # Set only by the student (POST /api/profile): any of "In-Person", "Hybrid", "Remote".
     work_modes: list[str] = Field(default_factory=list)
+    # Set only by the student: also show listings above their level (see career_taxonomy.allowed_levels).
+    include_above_level: bool = False
     remote_preference: str | None = None
     industries_of_interest: list[str] = Field(default_factory=list)
     technologies_to_use: list[str] = Field(default_factory=list)

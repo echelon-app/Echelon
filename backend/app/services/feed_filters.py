@@ -1,16 +1,20 @@
-"""Feed filters from the student's own work-mode and location preferences. Pure logic.
+"""Feed filters from the student's own preferences: work modes, locations, role types and level. Pure logic.
 
 Listings rarely say "hybrid", so work mode is read from the location text: a listing is
 remote-only when every place it names is remote, on-site-only when none is. Locations match
 by US state (a student who picked "Arlington, VA" sees Reston, VA); an exact city match is
 reported so ranking can prefer it. Anything we can't read (no location, "Multiple locations")
-is kept, so missing data never hides a listing.
+is kept, so missing data never hides a listing; the same goes for listings with no type or level
+we recognize.
 """
 
 from dataclasses import dataclass
+from datetime import date
 
 from app.models.opportunity import Opportunity
 from app.models.recommendation import CareerPreferences
+from app.models.student import StudentProfile
+from app.services import career_taxonomy
 
 US_STATES = {
     "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
@@ -91,6 +95,14 @@ def listing_places(opp: Opportunity) -> list[Place]:
     return [parse_place(seg) for seg in opp.location.split("|") if seg.strip()]
 
 
+def _graduation_year(profile: StudentProfile) -> int | None:
+    """The profile stores the graduation year as ``class_year`` (e.g. "2027")."""
+    try:
+        return int(str(profile.class_year).strip())
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class FeedFilter:
     """What a student's preferences allow. Built once per feed load."""
@@ -98,9 +110,21 @@ class FeedFilter:
     allow_remote: bool
     allow_on_site: bool
     places: tuple[Place, ...]
+    # Opportunity types the student's role-type choices allow; None means every type.
+    types: frozenset[str] | None = None
+    # Listing levels the student sees; None means every level.
+    levels: frozenset[str] | None = None
 
     @classmethod
-    def from_preferences(cls, prefs: CareerPreferences) -> "FeedFilter":
+    def from_preferences(
+        cls, prefs: CareerPreferences, profile: StudentProfile | None = None, today: date | None = None
+    ) -> "FeedFilter":
+        today = today or date.today()
+        levels = None
+        if profile is not None:
+            levels = career_taxonomy.allowed_levels(
+                _graduation_year(profile), prefs.include_above_level, today.year
+            )
         modes = set(prefs.work_modes)
         student_places = [parse_place(loc) for loc in prefs.preferred_locations]
         wants_remote_place = any(p.remote for p in student_places)
@@ -113,6 +137,8 @@ class FeedFilter:
             allow_remote=allow_remote,
             allow_on_site=allow_on_site,
             places=tuple(p for p in student_places if not p.remote and (p.state or p.city)),
+            types=career_taxonomy.allowed_types(prefs.preferred_role_types),
+            levels=levels,
         )
 
     def _place_ok(self, place: Place) -> bool:
@@ -127,7 +153,12 @@ class FeedFilter:
         return False
 
     def allows(self, opp: Opportunity) -> bool:
-        """False when the listing's known places are all ruled out by work mode or location."""
+        """False when the listing's type or level is ruled out, or its known places all are."""
+        if self.types is not None and opp.opportunity_type in career_taxonomy.OPPORTUNITY_TYPES:
+            if opp.opportunity_type not in self.types:
+                return False
+        if self.levels is not None and opp.level in career_taxonomy.LEVELS and opp.level not in self.levels:
+            return False
         known = [p for p in listing_places(opp) if p.known]
         if not known:
             return True

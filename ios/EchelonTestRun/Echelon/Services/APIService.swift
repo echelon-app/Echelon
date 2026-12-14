@@ -448,6 +448,8 @@ public final class APIService {
             "experience": profile.experience,
             "work_mode_preferences": profile.workModePreferences,
             "location_preferences": profile.locationPreferences,
+            "role_type_preferences": profile.roleTypePreferences.filter { RoleTypeChoice(rawValue: $0) != nil },
+            "include_above_level": profile.includeAboveLevel,
             "bio": profile.bio ?? ""
         ]
         if let comp = profile.compensationPreference {

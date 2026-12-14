@@ -65,6 +65,7 @@ Each item lists what "done" means.
 - **Preferences in onboarding:** role types (internship, entry-level, experienced, research, campus program),
   locations (including remote), whether to show roles above their level, a paid-only toggle, and skills.
   Editable later in Profile settings.
+  Role types and "show roles above my level" done in 1.35; the paid-only toggle waits for listings with pay data.
 - **School field** on the profile (VT for the beta), so other schools can be added later without a migration.
 - **Resume PDF stored** in Firebase Storage (`echelon-prod`), one path per UID. iOS uploads the PDF to the API as
   today; only the backend reads and writes the bucket (security rules deny all client access). Postgres keeps the
@@ -72,7 +73,8 @@ Each item lists what "done" means.
   and deleting the account removes it.
 
 ### 4.3 Feed
-- **Preference filtering and scoring:** type, location, level and paid filters applied before scoring.
+- **Preference filtering and scoring:** type, location, level and paid filters applied before scoring. Type and level done in
+  1.35 (work mode and location in 1.24).
 - **Hide swiped cards:** an opportunity the student has swiped never comes back in the feed.
 - **No refresh cap:** students can refresh as often as they like. When nothing is left, the app shows a
   "you're caught up" screen. Remove the refreshes-remaining label and counter in iOS.

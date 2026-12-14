@@ -169,6 +169,8 @@ class TestCareerPreferences:
             career_tracks=[CareerTrackAffinity(track="research", weight=0.7)],
             preferred_locations=["Remote"],
             work_modes=["Remote", "Hybrid"],
+            preferred_role_types=["internship", "research"],
+            include_above_level=True,
             career_goals="Grad school",
         )
         postgres_service.save_career_preferences("uid-1", prefs)

@@ -51,3 +51,25 @@ def test_clean_tag_normalizes_and_rejects_unknown():
     assert career_taxonomy.clean_tag("gig", types) is None
     assert career_taxonomy.clean_tag(None, types) is None
     assert career_taxonomy.clean_tag("Entry Level", career_taxonomy.LEVELS) == "entry_level"
+
+
+def test_role_type_choices_cover_every_opportunity_type_once():
+    covered = [t for types in career_taxonomy.ROLE_TYPE_CHOICES.values() for t in types]
+    assert sorted(covered) == sorted(career_taxonomy.OPPORTUNITY_TYPES)
+
+
+def test_allowed_types():
+    assert career_taxonomy.allowed_types([]) is None
+    assert career_taxonomy.allowed_types(["Software Internship"]) is None
+    assert career_taxonomy.allowed_types(["internship", "funding"]) == {
+        "internship", "co-op", "scholarship", "fellowship", "grant"
+    }
+
+
+def test_allowed_levels():
+    levels = career_taxonomy.allowed_levels
+    assert levels(2029, False, 2026) == {"student"}
+    assert levels(2027, False, 2026) == {"student", "entry_level"}
+    assert levels(2026, False, 2026) == {"student", "entry_level"}
+    assert levels(None, False, 2026) == {"student", "entry_level"}
+    assert levels(2029, True, 2026) == {"student", "entry_level", "experienced"}

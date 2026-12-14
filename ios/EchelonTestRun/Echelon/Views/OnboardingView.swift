@@ -39,6 +39,8 @@ struct OnboardingView: View {
     @State private var selectedWorkModes: Set<String> = []
     let allWorkModes = ["In-Person", "Hybrid", "Remote"]
     @State private var locationPreferences: [String] = []
+    @State private var selectedRoleTypes: Set<String> = []
+    @State private var includeAboveLevel: Bool = false
     @State private var compensationTarget: String = ""
 
     var body: some View {
@@ -392,10 +394,12 @@ struct OnboardingView: View {
             stepTitle(
                 icon: "slider.horizontal.3",
                 title: "Interests & Work Mode",
-                subtitle: "Set your work style, target locations, and compensation."
+                subtitle: "Choose what you're looking for, your work style, target locations, and compensation."
             )
 
             VStack(alignment: .leading, spacing: 16) {
+                RoleTypeLevelPicker(roleTypes: $selectedRoleTypes, includeAboveLevel: $includeAboveLevel)
+
                 // Work Modes
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Work Mode")
@@ -682,6 +686,8 @@ struct OnboardingView: View {
         profile.experience = experiences
         profile.workModePreferences = Array(selectedWorkModes)
         profile.locationPreferences = locationPreferences
+        profile.roleTypePreferences = RoleTypeChoice.allCases.map(\.rawValue).filter(selectedRoleTypes.contains)
+        profile.includeAboveLevel = includeAboveLevel
         profile.compensationPreference = compensationTarget.isEmpty ? nil : compensationTarget
 
         if let fileName = uploadedFileName {

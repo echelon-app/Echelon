@@ -30,6 +30,8 @@ def _response(profile: StudentProfile, prefs: CareerPreferences) -> ProfileRespo
         **profile.model_dump(),
         work_mode_preferences=prefs.work_modes,
         location_preferences=prefs.preferred_locations,
+        role_type_preferences=prefs.preferred_role_types,
+        include_above_level=prefs.include_above_level,
     )
 
 
@@ -47,8 +49,10 @@ def save_profile(
     profile: StudentProfile,
     work_modes: list[str] | None = None,
     locations: list[str] | None = None,
+    role_types: list[str] | None = None,
+    include_above_level: bool | None = None,
 ) -> ProfileResponse:
-    """Standardize and store the profile, and the work modes and locations when given.
+    """Standardize and store the profile, and the feed preferences that are given.
 
     ``None`` keeps the stored preference; other preferences (career tracks, agent-learned
     fields) are kept as they are. Returns what was stored.
@@ -57,11 +61,15 @@ def save_profile(
     postgres_service.save_student_profile(uid, normalized)
 
     prefs = postgres_service.get_career_preferences(uid) or CareerPreferences()
-    updates: dict[str, list[str]] = {}
+    updates: dict[str, list[str] | bool] = {}
     if work_modes is not None:
         updates["work_modes"] = list(dict.fromkeys(work_modes))
     if locations is not None:
         updates["preferred_locations"] = profile_normalizer.normalize_locations(locations)
+    if role_types is not None:
+        updates["preferred_role_types"] = list(dict.fromkeys(role_types))
+    if include_above_level is not None:
+        updates["include_above_level"] = include_above_level
     if updates:
         prefs = prefs.model_copy(update=updates)
         postgres_service.save_career_preferences(uid, prefs)

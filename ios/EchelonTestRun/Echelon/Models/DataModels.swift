@@ -353,6 +353,26 @@ public struct Resume: Codable, Equatable, Hashable {
     }
 }
 
+// MARK: - Role Type Choice
+
+/// The role types a student can pick for their feed. Raw values are what `POST /api/profile` takes
+/// as `role_type_preferences`; picking none shows every type.
+public enum RoleTypeChoice: String, CaseIterable, Identifiable {
+    case internship, job, research, funding, program
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .internship: return "Internships & co-ops"
+        case .job: return "Jobs"
+        case .research: return "Research"
+        case .funding: return "Scholarships & funding"
+        case .program: return "Programs"
+        }
+    }
+}
+
 // MARK: - Student Profile
 
 public struct StudentProfile: Codable, Identifiable, Equatable {
@@ -373,6 +393,10 @@ public struct StudentProfile: Codable, Identifiable, Equatable {
     public var fields: [String]
     public var workModePreferences: [String]
     public var locationPreferences: [String]
+    /// Role types the feed shows (`RoleTypeChoice` raw values); empty means every type.
+    public var roleTypePreferences: [String]
+    /// Also show roles above the student's level (experienced roles, or entry-level ones early on).
+    public var includeAboveLevel: Bool
     public var compensationPreference: String?
     public var bio: String?
     public var profilePictureUrl: String?
@@ -386,6 +410,8 @@ public struct StudentProfile: Codable, Identifiable, Equatable {
         case classYear = "class_year"
         case workModePreferences = "work_mode_preferences"
         case locationPreferences = "location_preferences"
+        case roleTypePreferences = "role_type_preferences"
+        case includeAboveLevel = "include_above_level"
         case compensationPreference = "compensation_preference"
         case profilePictureUrl = "profile_picture_url"
         case resume
@@ -414,7 +440,9 @@ public struct StudentProfile: Codable, Identifiable, Equatable {
         bio: String? = nil,
         profilePictureUrl: String? = nil,
         resume: Resume? = nil,
-        createdAt: String? = nil
+        createdAt: String? = nil,
+        roleTypePreferences: [String] = [],
+        includeAboveLevel: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -433,6 +461,8 @@ public struct StudentProfile: Codable, Identifiable, Equatable {
         self.fields = fields
         self.workModePreferences = workModePreferences
         self.locationPreferences = locationPreferences
+        self.roleTypePreferences = roleTypePreferences
+        self.includeAboveLevel = includeAboveLevel
         self.compensationPreference = compensationPreference
         self.bio = bio
         self.profilePictureUrl = profilePictureUrl
@@ -458,6 +488,8 @@ public struct StudentProfile: Codable, Identifiable, Equatable {
         self.fields = (try? container.decodeIfPresent([String].self, forKey: .fields)) ?? ["Software Engineering", "AI/ML"]
         self.workModePreferences = (try? container.decodeIfPresent([String].self, forKey: .workModePreferences)) ?? ["Hybrid", "Remote", "In-Person"]
         self.locationPreferences = (try? container.decodeIfPresent([String].self, forKey: .locationPreferences)) ?? ["San Francisco, CA", "New York, NY", "Remote"]
+        self.roleTypePreferences = (try? container.decodeIfPresent([String].self, forKey: .roleTypePreferences)) ?? []
+        self.includeAboveLevel = (try? container.decodeIfPresent(Bool.self, forKey: .includeAboveLevel)) ?? false
         self.compensationPreference = try container.decodeIfPresent(String.self, forKey: .compensationPreference) ?? "$40/hr+"
         self.bio = try container.decodeIfPresent(String.self, forKey: .bio)
         self.profilePictureUrl = try container.decodeIfPresent(String.self, forKey: .profilePictureUrl)
@@ -504,6 +536,8 @@ public struct StudentProfile: Codable, Identifiable, Equatable {
         try container.encode(fields, forKey: .fields)
         try container.encode(workModePreferences, forKey: .workModePreferences)
         try container.encode(locationPreferences, forKey: .locationPreferences)
+        try container.encode(roleTypePreferences, forKey: .roleTypePreferences)
+        try container.encode(includeAboveLevel, forKey: .includeAboveLevel)
         try container.encodeIfPresent(compensationPreference, forKey: .compensationPreference)
         try container.encodeIfPresent(bio, forKey: .bio)
         try container.encodeIfPresent(profilePictureUrl, forKey: .profilePictureUrl)
@@ -528,19 +562,25 @@ public struct BackendProfile: Decodable, Equatable {
     public var minor: String?
     public var workModePreferences: [String]
     public var locationPreferences: [String]
+    public var roleTypePreferences: [String]
+    /// `nil` when the backend predates the setting.
+    public var includeAboveLevel: Bool?
 
     enum CodingKeys: String, CodingKey {
         case major, bio, skills, interests, coursework, experience, university, minor
         case classYear = "class_year"
         case workModePreferences = "work_mode_preferences"
         case locationPreferences = "location_preferences"
+        case roleTypePreferences = "role_type_preferences"
+        case includeAboveLevel = "include_above_level"
     }
 
     public init(
         major: String? = nil, classYear: String? = nil, bio: String? = nil,
         skills: [String] = [], interests: [String] = [], coursework: [String] = [], experience: [String] = [],
         university: String? = nil, minor: String? = nil,
-        workModePreferences: [String] = [], locationPreferences: [String] = []
+        workModePreferences: [String] = [], locationPreferences: [String] = [],
+        roleTypePreferences: [String] = [], includeAboveLevel: Bool? = nil
     ) {
         self.major = major
         self.classYear = classYear
@@ -553,6 +593,8 @@ public struct BackendProfile: Decodable, Equatable {
         self.minor = minor
         self.workModePreferences = workModePreferences
         self.locationPreferences = locationPreferences
+        self.roleTypePreferences = roleTypePreferences
+        self.includeAboveLevel = includeAboveLevel
     }
 
     public init(from decoder: Decoder) throws {
@@ -568,6 +610,8 @@ public struct BackendProfile: Decodable, Equatable {
         minor = try c.decodeIfPresent(String.self, forKey: .minor)
         workModePreferences = try c.decodeIfPresent([String].self, forKey: .workModePreferences) ?? []
         locationPreferences = try c.decodeIfPresent([String].self, forKey: .locationPreferences) ?? []
+        roleTypePreferences = try c.decodeIfPresent([String].self, forKey: .roleTypePreferences) ?? []
+        includeAboveLevel = try c.decodeIfPresent(Bool.self, forKey: .includeAboveLevel)
     }
 
     /// The backend stores the graduation year as `class_year` ("2028"); older profiles may hold a word.
@@ -592,14 +636,18 @@ extension StudentProfile {
         if let minor = backend.minor { merged.minor = minor }
         if !backend.workModePreferences.isEmpty { merged.workModePreferences = backend.workModePreferences }
         if !backend.locationPreferences.isEmpty { merged.locationPreferences = backend.locationPreferences }
+        if !backend.roleTypePreferences.isEmpty { merged.roleTypePreferences = backend.roleTypePreferences }
+        if let above = backend.includeAboveLevel { merged.includeAboveLevel = above }
         return merged
     }
 
-    /// True when the device has work modes or locations the backend doesn't, so the profile
+    /// True when the device has feed preferences the backend doesn't, so the profile
     /// should be saved again for the feed filters to use them.
     public func hasPreferencesMissing(from backend: BackendProfile) -> Bool {
         (backend.workModePreferences.isEmpty && !workModePreferences.isEmpty)
             || (backend.locationPreferences.isEmpty && !locationPreferences.isEmpty)
+            || (backend.roleTypePreferences.isEmpty && !roleTypePreferences.isEmpty)
+            || (backend.includeAboveLevel == nil && includeAboveLevel)
     }
 }
 

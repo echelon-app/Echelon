@@ -548,6 +548,15 @@ class ProfileViewController: UIViewController {
             preferencesStack.addArrangedSubview(makePrefRow(title: "Interests", value: p.interests.joined(separator: ", ")))
             hasPreferences = true
         }
+        let roleTypes = RoleTypeChoice.allCases.filter { p.roleTypePreferences.contains($0.rawValue) }
+        if !roleTypes.isEmpty {
+            preferencesStack.addArrangedSubview(makePrefRow(title: "Looking For", value: roleTypes.map(\.label).joined(separator: ", ")))
+            hasPreferences = true
+        }
+        if p.includeAboveLevel {
+            preferencesStack.addArrangedSubview(makePrefRow(title: "Above My Level", value: "Shown"))
+            hasPreferences = true
+        }
         if !p.workModePreferences.isEmpty {
             preferencesStack.addArrangedSubview(makePrefRow(title: "Work Modes", value: p.workModePreferences.joined(separator: ", ")))
             hasPreferences = true

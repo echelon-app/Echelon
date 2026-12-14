@@ -77,11 +77,16 @@ class TestAgentService:
         mock_save_prefs.assert_called_once_with("user-123", new_prefs)
 
     def test_agent_cannot_change_work_modes_or_remove_locations(self):
-        prefs = CareerPreferences(work_modes=["Remote"], preferred_locations=["Arlington, VA"])
+        prefs = CareerPreferences(
+            work_modes=["Remote"], preferred_locations=["Arlington, VA"],
+            preferred_role_types=["research"], include_above_level=False,
+        )
         learned = CareerPreferences(
             career_tracks=[CareerTrackAffinity(track="research", weight=0.7)],
             work_modes=["In-Person"],
             preferred_locations=["Richmond, VA", "arlington, va"],
+            preferred_role_types=["Software Internship"],
+            include_above_level=True,
         )
         mock_agent_update = AgentUpdate(assistant_reply="Noted.", updated_preferences=learned)
 
@@ -96,6 +101,7 @@ class TestAgentService:
         saved = mock_save_prefs.call_args[0][1]
         assert saved.work_modes == ["Remote"]
         assert saved.preferred_locations == ["Arlington, VA", "Richmond, VA"]
+        assert (saved.preferred_role_types, saved.include_above_level) == (["research"], False)
         assert saved.career_tracks == learned.career_tracks
 
     def test_handle_chat_missing_profile_raises_service_error(self):

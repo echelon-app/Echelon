@@ -99,7 +99,7 @@ def score_candidates(
     INTEREST_WEIGHT = 0.5
     CITY_WEIGHT = 2.0
 
-    feed_filter = FeedFilter.from_preferences(preferences)
+    feed_filter = FeedFilter.from_preferences(preferences, profile)
 
     student_skills = set([s.lower() for s in profile.skills])
     student_interests = set([i.lower() for i in profile.interests])

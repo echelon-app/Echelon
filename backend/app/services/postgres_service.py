@@ -217,7 +217,8 @@ def delete_student_data(firebase_uid: str) -> None:
 # ---------------------------------------------------------------------------
 
 _PREFERENCE_COLUMNS = (
-    "career_tracks", "preferred_role_types", "preferred_locations", "work_modes", "remote_preference",
+    "career_tracks", "preferred_role_types", "preferred_locations", "work_modes", "include_above_level",
+    "remote_preference",
     "industries_of_interest", "technologies_to_use", "technologies_to_learn",
     "research_vs_industry", "startup_vs_large_company", "career_goals", "other_preferences",
 )
