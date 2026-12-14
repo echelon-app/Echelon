@@ -8,6 +8,9 @@ class ProfileParseRequest(BaseModel):
     interests: list[str] = []
 
 
+WorkMode = Literal["In-Person", "Hybrid", "Remote"]
+
+
 class ProfileCreateRequest(BaseModel):
     major: str
     graduation_year: int
@@ -16,6 +19,12 @@ class ProfileCreateRequest(BaseModel):
     coursework: list[str] = []
     experience: list[str] = []
     bio: str | None = None
+    university: str | None = None
+    minor: str | None = None
+    school: Literal["vt"] = "vt"
+    # None (left out) keeps the stored value; a list (even empty) replaces it.
+    work_mode_preferences: list[WorkMode] | None = None
+    location_preferences: list[str] | None = None
 
 
 class SwipeRequest(BaseModel):

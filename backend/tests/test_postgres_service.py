@@ -147,10 +147,12 @@ class TestStudentProfiles:
 
     def test_round_trip_and_update(self, db):
         profile = StudentProfile(
-            major="Biology", class_year="Junior", skills=["PCR"], interests=["Genetics"]
+            major="Biology", class_year="Junior", skills=["PCR"], interests=["Genetics"],
+            university="Virginia Tech", minor="Chemistry",
         )
         postgres_service.save_student_profile("uid-1", profile)
         assert postgres_service.get_student_profile("uid-1") == profile
+        assert postgres_service.get_student_profile("uid-1").school == "vt"
 
         updated = profile.model_copy(update={"major": "Biochemistry", "skills": []})
         postgres_service.save_student_profile("uid-1", updated)
@@ -166,6 +168,7 @@ class TestCareerPreferences:
         prefs = CareerPreferences(
             career_tracks=[CareerTrackAffinity(track="research", weight=0.7)],
             preferred_locations=["Remote"],
+            work_modes=["Remote", "Hybrid"],
             career_goals="Grad school",
         )
         postgres_service.save_career_preferences("uid-1", prefs)

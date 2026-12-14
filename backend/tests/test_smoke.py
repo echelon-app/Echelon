@@ -56,7 +56,7 @@ class TestOpenAPISchemaAndDocs:
 
         expected_schemas = [
             "Opportunity",
-            "StudentProfile",
+            "ProfileResponse",
             "RecommendationsResponse",
             "RecommendationResponseItem",
             "CareerTrackAffinity",

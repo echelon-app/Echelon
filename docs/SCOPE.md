@@ -23,7 +23,7 @@ them. It covers internships, entry-level and experienced roles, research and cam
 | Area | Done | Missing for the beta |
 |---|---|---|
 | Auth | Firebase Auth (email, phone, Google); backend verifies ID tokens (30s clock-skew tolerance); credentials on Openship via `FIREBASE_CREDENTIALS_JSON`; demo login removed | Sign in with Apple; phone test numbers |
-| Onboarding & profile | Resume-first 3-step flow (upload → review → preferences); parse returns a reviewable `ParsedResume` and never saves; skills/courses standardized (O\*NET); suggestions and checks for skills, VT majors/minors, course codes, places | Store locations, work mode, minor, university, school (PR "C"); stored resume PDF (Firebase Storage); `DELETE /api/profile`; Profile Settings still uses older editors |
+| Onboarding & profile | Resume-first 3-step flow (upload → review → preferences); parse returns a reviewable `ParsedResume` and never saves; skills/courses standardized (O\*NET); suggestions and checks for skills, VT majors/minors, course codes, places | Use stored locations/work modes in the feed; role types, paid-only, above-level toggles; stored resume PDF (Firebase Storage); `DELETE /api/profile`; Profile Settings still uses older editors |
 | Feed | Gemini reranking off by default; vector matching (`gemini-embedding-001`) + heuristic nudge; swiped listings excluded; "Load More" / "all caught up"; no refresh limit; sample cards removed | Preference filters (type, location, level, paid); per-user API rate limit; score scale tuning; less repetitive reasons |
 | Swipes & matches | `POST /api/swipes`, `/api/saved`; Matches screen | `POST /api/opportunities/{id}/apply` (iOS already calls it, gets 404) |
 | Content | SimplifyJobs + 1 VT page; classification on `gemini-3.5-flash-lite` with retries, quota handling, reuse; embeddings at ingestion; ~26 listings on Openship | Many more listings; non-tech sources (VT departments, public feeds); type/level tags; all-majors taxonomy |
@@ -156,8 +156,8 @@ Merged and deployed through PR #17. Suggested order for the next sessions:
    before anyone's real resume is used. Estimated cost with reranking off: a few dollars a month.
 2. **Fill the database:** run ingestion on Openship with a larger `--max-items` (see AGENTS.md → Commands). Then
    add non-tech sources (§4.4); SimplifyJobs is tech-only.
-3. **PR "C": store preferences** (locations, work mode, minor, university, school) on the backend, then use them
-   as feed filters (§4.3).
+3. **PR "C": store preferences** (locations, work mode, minor, university, school) on the backend (done in 1.23),
+   then use them as feed filters (§4.3).
 4. **Application tracking:** `POST /api/opportunities/{id}/apply` and statuses (§4.5).
 5. **Account deletion:** `DELETE /api/profile` removing profile, swipes, saves (§4.7). Deleting an account today
    leaves its backend data behind.

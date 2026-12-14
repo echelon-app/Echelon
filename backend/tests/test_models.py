@@ -124,7 +124,10 @@ class TestStudentProfileJSON:
 
     def test_json_keys_match_spec(self):
         keys = set(StudentProfile().model_dump().keys())
-        expected = {"major", "class_year", "bio", "skills", "interests", "coursework", "experience"}
+        expected = {
+            "major", "class_year", "bio", "skills", "interests", "coursework", "experience",
+            "university", "minor", "school",
+        }
         assert keys == expected
 
 

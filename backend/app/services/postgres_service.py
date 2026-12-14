@@ -160,34 +160,26 @@ def run_migrations(wait_seconds: float = 30.0) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+_PROFILE_COLUMNS = (
+    "major", "class_year", "bio", "skills", "interests", "coursework", "experience",
+    "university", "minor", "school",
+)
+
+
 def save_student_profile(firebase_uid: str, profile: StudentProfile) -> None:
     """Upsert a student profile keyed by Firebase UID; ``created_at`` is kept on update."""
+    cols = ", ".join(_PROFILE_COLUMNS)
+    placeholders = ", ".join(f"%({c})s" for c in _PROFILE_COLUMNS)
+    updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in _PROFILE_COLUMNS)
+    values = profile.model_dump()
     with _connection() as conn:
         conn.execute(
-            """
-            INSERT INTO student_profiles
-                (firebase_uid, major, class_year, bio, skills, interests, coursework, experience)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (firebase_uid) DO UPDATE SET
-                major = EXCLUDED.major,
-                class_year = EXCLUDED.class_year,
-                bio = EXCLUDED.bio,
-                skills = EXCLUDED.skills,
-                interests = EXCLUDED.interests,
-                coursework = EXCLUDED.coursework,
-                experience = EXCLUDED.experience,
-                updated_at = now()
+            f"""
+            INSERT INTO student_profiles (firebase_uid, {cols})
+            VALUES (%(firebase_uid)s, {placeholders})
+            ON CONFLICT (firebase_uid) DO UPDATE SET {updates}, updated_at = now()
             """,
-            (
-                firebase_uid,
-                profile.major,
-                profile.class_year,
-                profile.bio,
-                profile.skills,
-                profile.interests,
-                profile.coursework,
-                profile.experience,
-            ),
+            {"firebase_uid": firebase_uid, **{c: values[c] for c in _PROFILE_COLUMNS}},
         )
 
 
@@ -195,10 +187,7 @@ def get_student_profile(firebase_uid: str) -> Optional[StudentProfile]:
     """Return the profile for a Firebase UID, or ``None`` if there isn't one."""
     with _connection() as conn:
         row = conn.execute(
-            """
-            SELECT major, class_year, bio, skills, interests, coursework, experience
-            FROM student_profiles WHERE firebase_uid = %s
-            """,
+            f"SELECT {', '.join(_PROFILE_COLUMNS)} FROM student_profiles WHERE firebase_uid = %s",
             (firebase_uid,),
         ).fetchone()
     return StudentProfile(**row) if row else None
@@ -209,7 +198,7 @@ def get_student_profile(firebase_uid: str) -> Optional[StudentProfile]:
 # ---------------------------------------------------------------------------
 
 _PREFERENCE_COLUMNS = (
-    "career_tracks", "preferred_role_types", "preferred_locations", "remote_preference",
+    "career_tracks", "preferred_role_types", "preferred_locations", "work_modes", "remote_preference",
     "industries_of_interest", "technologies_to_use", "technologies_to_learn",
     "research_vs_industry", "startup_vs_large_company", "career_goals", "other_preferences",
 )

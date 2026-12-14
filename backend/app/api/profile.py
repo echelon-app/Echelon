@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
 from app.api.deps import get_current_user
-from app.models.student import ParsedResume, StudentProfile
+from app.models.student import ParsedResume, ProfileResponse, StudentProfile
 from app.schemas.requests import ProfileCreateRequest
 from app.services import profile_service
 from app.services.gemini_service import (
@@ -11,7 +11,7 @@ from app.services.gemini_service import (
     GeminiServiceError,
     GeminiUnavailableError,
 )
-from app.services.postgres_service import PostgresServiceError, get_student_profile
+from app.services.postgres_service import PostgresServiceError
 from app.services.profile_service import ResumeTooLargeError
 
 logger = logging.getLogger(__name__)
@@ -19,10 +19,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
 
-@router.get("/me", response_model=StudentProfile)
+@router.get("/me", response_model=ProfileResponse)
 async def get_my_profile(current_user: dict = Depends(get_current_user)):
     """
-    Retrieve the authenticated user's profile from Postgres.
+    Retrieve the authenticated user's profile and feed preferences from Postgres.
     """
     uid = current_user.get("uid")
     if not uid:
@@ -30,7 +30,7 @@ async def get_my_profile(current_user: dict = Depends(get_current_user)):
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user token."
         )
     try:
-        profile = get_student_profile(uid)
+        profile = profile_service.get_profile(uid)
         if not profile:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found."
@@ -106,7 +106,7 @@ async def parse_profile_route(
         )
 
 
-@router.post("", response_model=StudentProfile)
+@router.post("", response_model=ProfileResponse)
 async def create_profile(
     request: ProfileCreateRequest, current_user: dict = Depends(get_current_user)
 ):
@@ -129,10 +129,18 @@ async def create_profile(
         coursework=request.coursework,
         experience=request.experience,
         bio=request.bio,
+        university=request.university,
+        minor=request.minor,
+        school=request.school,
     )
 
     try:
-        saved = profile_service.save_profile(uid, profile)
+        saved = profile_service.save_profile(
+            uid,
+            profile,
+            work_modes=request.work_mode_preferences,
+            locations=request.location_preferences,
+        )
         logger.info("Saved profile for Firebase UID: %s", uid)
         return saved
     except PostgresServiceError as e:

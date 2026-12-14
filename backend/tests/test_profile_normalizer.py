@@ -95,3 +95,15 @@ class TestProfile:
         out = n.normalize_profile(StudentProfile(skills=["js"]))
         assert type(out) is StudentProfile
         assert out.skills == ["JavaScript"]
+
+
+class TestNormalizeLocations:
+    def test_trims_dedupes_and_drops_empty(self):
+        assert n.normalize_locations([" Arlington, VA ", "arlington, va", "", "Remote"]) == [
+            "Arlington, VA",
+            "Remote",
+        ]
+
+    def test_caps_the_number_of_locations(self):
+        many = [f"City {i}" for i in range(n.MAX_LOCATIONS + 5)]
+        assert n.normalize_locations(many) == many[: n.MAX_LOCATIONS]

@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TypeVar
 
-from app.models.student import StudentProfile
+from app.models.student import ResumeProfile
 
 _VOCAB_FILE = Path(__file__).resolve().parents[1] / "data" / "onet_software_skills.txt"
 
@@ -231,7 +231,15 @@ def _clean_text(value: str | None) -> str | None:
     return cleaned or None
 
 
-P = TypeVar("P", bound=StudentProfile)
+MAX_LOCATIONS = 20
+
+
+def normalize_locations(items: list[str]) -> list[str]:
+    """Trim, drop empty or overlong entries and duplicates (any case), keep at most ``MAX_LOCATIONS``."""
+    return _clean_list(items, MAX_ITEM_CHARS)[:MAX_LOCATIONS]
+
+
+P = TypeVar("P", bound=ResumeProfile)
 
 
 def normalize_profile(profile: P) -> P:
@@ -245,6 +253,5 @@ def normalize_profile(profile: P) -> P:
         "experience": _clean_list(profile.experience, MAX_EXPERIENCE_CHARS),
     }
     for field in ("minor", "university"):
-        if hasattr(profile, field):
-            updates[field] = _clean_text(getattr(profile, field))
+        updates[field] = _clean_text(getattr(profile, field))
     return profile.model_copy(update=updates)
