@@ -156,6 +156,12 @@ Query parameters:
 Listings the student has already swiped (left or right) are never returned, so repeated calls bring new
 cards until none are left (then `opportunities` is empty).
 
+The student's work modes and locations (saved with `POST /api/profile`) filter the feed. Locations match by US
+state ("Arlington, VA" also shows Reston, VA), and listings in a city the student picked rank higher. Remote
+listings show unless the work modes leave out "Remote" (a "Remote" location counts as wanting remote work). With
+only "Remote" chosen, on-site-only listings are hidden. "Hybrid" counts as on-site, since listings rarely say
+hybrid. Listings whose location is missing or unreadable are always shown.
+
 Response: `RecommendationsResponse`
 ```json
 {

@@ -1,7 +1,8 @@
 """Candidate Retrieval System.
 
-Pulls active opportunities and scores them with deterministic heuristics (career-track
-affinity, skill overlap, interest overlap, eligibility). The scores and the matches behind
+Pulls active opportunities, drops those the student's work-mode and location preferences rule
+out (``feed_filters``), and scores the rest with deterministic heuristics (career-track
+affinity, skill overlap, interest overlap, eligibility, preferred city). The scores and the matches behind
 them are kept, so the feed can be ranked and explained without Gemini.
 """
 
@@ -16,6 +17,7 @@ from app.models.opportunity import Opportunity
 from app.models.recommendation import CareerPreferences
 from app.models.student import StudentProfile
 from app.services import matching, postgres_service
+from app.services.feed_filters import FeedFilter
 from app.services.eligibility_engine import INELIGIBLE, evaluate_eligibility
 
 logger = logging.getLogger(__name__)
@@ -78,7 +80,8 @@ def score_candidates(
     similarities: dict[str, float] | None = None,
     exclude_ids: set[str] | None = None,
 ) -> list[ScoredCandidate]:
-    """Score active, unexpired, not-ineligible opportunities; best first, newest first on ties.
+    """Score active, unexpired, not-ineligible opportunities the student's work-mode and
+    location preferences allow; best first, newest first on ties.
 
     With ``similarities`` (listing id -> cosine similarity to the student), listings are ranked
     by ``match_value``; listings without an embedding come after them, by heuristic score.
@@ -94,6 +97,9 @@ def score_candidates(
     TRACK_WEIGHT = 5.0
     SKILL_WEIGHT = 1.0
     INTEREST_WEIGHT = 0.5
+    CITY_WEIGHT = 2.0
+
+    feed_filter = FeedFilter.from_preferences(preferences)
 
     student_skills = set([s.lower() for s in profile.skills])
     student_interests = set([i.lower() for i in profile.interests])
@@ -105,6 +111,8 @@ def score_candidates(
         if exclude_ids and opp.id in exclude_ids:
             continue
         if is_deadline_expired(opp.deadline):
+            continue
+        if not feed_filter.allows(opp):
             continue
 
         # 1. Hard Filter via Eligibility Engine
@@ -134,6 +142,10 @@ def score_candidates(
         # Interests Overlap
         matched_interests = _unique([i for i in opp.interests if i.lower() in student_interests])
         score += len(matched_interests) * INTEREST_WEIGHT
+
+        # A city the student picked ranks above the rest of its state
+        if feed_filter.city_match(opp):
+            score += CITY_WEIGHT
 
         # Give a slight boost if eligibility is strictly ELIGIBLE rather than UNKNOWN
         if status == "ELIGIBLE":
