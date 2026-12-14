@@ -242,3 +242,12 @@ def test_configured_boards_are_valid_and_unique():
 def test_boards_source_is_registered():
     assert [name for name, _ in get_adapters_for_source("boards")] == ["boards"]
     assert "boards" in [name for name, _ in get_adapters_for_source("all")]
+
+
+def test_completed_sources_lists_only_boards_read_successfully_with_postings():
+    adapter = JobBoardsAdapter(
+        boards=BOARDS,
+        client=_client({"boards/acme": 500, "postings/beta": LEVER, "job-board/gamma": {"jobs": []}}),
+    )
+    list(adapter.fetch_opportunities())
+    assert adapter.completed_sources == {"Beta Co careers (Lever)"}

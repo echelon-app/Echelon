@@ -70,6 +70,8 @@ uv run python scripts/run_ingestion.py --source all --max-items 25   # scrape ->
 # --source defaults to vt, which yields only ~1 listing; `simplify` is SimplifyJobs (tech internships);
 # `boards` is the employer job boards (~200 early-career US postings); `all` runs every source in that order,
 # and --max-items keeps the first N, so run `--source boards --max-items 250` on its own. Saves every 10 items.
+# After a run, listings that a fully fetched source (SimplifyJobs, each job board) no longer lists are marked
+# inactive (`postgres_service.deactivate_missing_opportunities`); a failed or empty fetch deactivates nothing.
 # Each saved batch is also embedded (gemini-embedding-001) when its listing text is new or changed.
 # Listings already stored with career tracks and a level are not re-classified, so raising --max-items only
 # spends Gemini calls on new ones. Classification retries 429/503 (waiting Google's suggested delay); on a daily

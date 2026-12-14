@@ -373,6 +373,23 @@ def list_opportunities(limit: int = 100) -> list[Opportunity]:
     return _rows_to_opportunities(rows)
 
 
+def deactivate_missing_opportunities(source_name: str, seen_ids: list[str]) -> int:
+    """Mark active listings from ``source_name`` whose IDs aren't in ``seen_ids`` inactive; returns how many.
+
+    For a source that was fetched completely: anything it no longer lists has closed. Saving a listing again
+    (``active=True``) reactivates it.
+    """
+    with _connection() as conn:
+        cur = conn.execute(
+            """
+            UPDATE opportunities SET active = FALSE, updated_at = now()
+            WHERE source_name = %s AND active AND NOT (id = ANY(%s))
+            """,
+            (source_name, list(seen_ids)),
+        )
+        return cur.rowcount
+
+
 def get_active_opportunities(limit: int = 500) -> list[Opportunity]:
     """Return up to ``limit`` active opportunities."""
     with _connection() as conn:

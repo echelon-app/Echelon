@@ -269,6 +269,19 @@ class TestOpportunities:
         with pytest.raises(Exception):
             postgres_service.save_opportunities([_opportunity("c", level="senior")])
 
+    def test_deactivate_missing_touches_only_that_source_and_reactivates_on_save(self, db):
+        postgres_service.save_opportunities([
+            _opportunity("a", source_name="Board"),
+            _opportunity("b", source_name="Board"),
+            _opportunity("c", source_name="Other"),
+        ])
+        assert postgres_service.deactivate_missing_opportunities("Board", ["a"]) == 1
+        assert {o.id for o in postgres_service.get_active_opportunities()} == {"a", "c"}
+        assert postgres_service.deactivate_missing_opportunities("Board", ["a"]) == 0
+        postgres_service.save_opportunities([_opportunity("b", source_name="Board")])
+        assert {o.id for o in postgres_service.get_active_opportunities()} == {"a", "b", "c"}
+        assert postgres_service.deactivate_missing_opportunities("Board", []) == 2
+
     def test_empty_batch_is_a_no_op(self, db):
         postgres_service.save_opportunities([])
         assert postgres_service.list_opportunities() == []
