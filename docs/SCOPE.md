@@ -81,8 +81,8 @@ Each item lists what "done" means.
 - **New sources:** more VT department and college pages (research, scholarships, campus programs) and at least one
   public feed beyond SimplifyJobs that covers non-tech roles.
 - **Tags:** every opportunity has a type, a level and a location (or remote), so the feed filters work.
-- **All-majors filter:** replace the tech-only filter (`strict_tech_only=True`) with one that keeps quality
-  rules but allows every field.
+- **All-majors filter:** replace the tech-only filter with one that keeps quality rules but allows every field.
+  Done in 1.30.
 - **Target before launch:** a working number of active, non-expired listings outside tech (to be agreed; see
   open questions). Every listing has a real apply link.
 - **Handshake / VT Career Services:** pursue a partnership or data export. Don't scrape it, and don't let it block the beta.

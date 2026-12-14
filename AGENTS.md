@@ -114,8 +114,8 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
     `app/data/README.md`; rebuild with `scripts/build_skill_vocab.py`) and `SKILL_ALIASES`.
   - Firebase auth must not contain recommendation logic.
 - `models/`: Pydantic domain models (`StudentProfile`, `Opportunity`, `CareerPreferences`, `Swipe`, recommendation types). `schemas/`: request/response wrappers.
-- `ingestion/`: source adapters (`BaseSourceAdapter.fetch_opportunities()`) and quality filters (`filters.py`, `strict_tech_only=True`
-  by default). `ingestion_service.run_ingestion_pipeline` runs `simplify_jobs.py` and `virginia_tech.py`; `web_scraper.py` is only
+- `ingestion/`: source adapters (`BaseSourceAdapter.fetch_opportunities()`) and quality filters (`filters.py`: duplicates, apply links, title and
+  organization; listings from every field pass). `ingestion_service.run_ingestion_pipeline` runs `simplify_jobs.py` and `virginia_tech.py`; `web_scraper.py` is only
   used by `scripts/simulate_pipeline.py` and tests.
 - `core/config.py` is the single `Settings` source; `app/config.py` re-exports it. Settings load the **repo-root** `.env`.
 - Unused stubs: top-level `/ingestion`, `/src`, and `backend/src`.

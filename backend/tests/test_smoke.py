@@ -114,7 +114,7 @@ class TestCLIScriptsSmoke:
         import sys
         from scripts.run_ingestion import main as ingestion_main
 
-        test_args = ["run_ingestion.py", "--max-items", "5", "--allow-non-tech"]
+        test_args = ["run_ingestion.py", "--max-items", "5"]
         with (
             patch.object(sys, "argv", test_args),
             patch("scripts.run_ingestion.run_ingestion_pipeline") as mock_pipe,
@@ -126,7 +126,7 @@ class TestCLIScriptsSmoke:
                 "persisted": 5,
             }
             ingestion_main()
-            mock_pipe.assert_called_once_with(source="vt", strict_tech_only=False, max_items=5)
+            mock_pipe.assert_called_once_with(source="vt", max_items=5)
 
     def test_seed_opportunities_script(self):
         from scripts import seed_opportunities as seed_mod

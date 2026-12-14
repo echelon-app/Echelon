@@ -59,7 +59,7 @@ def run_simulation():
 
     # 2. Filtering
     print("\n[2] Passing through Ingestion Filters & Tests...")
-    pipeline = IngestionPipeline(strict_tech_only=True)
+    pipeline = IngestionPipeline()
     filtered_opps = pipeline.process_batch(raw_opps)
     
     for opp in filtered_opps:

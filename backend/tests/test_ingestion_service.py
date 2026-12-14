@@ -62,9 +62,9 @@ def _make_opp(
 
 class TestIngestionPipelineService:
     def test_run_ingestion_filters_and_persists(self):
-        """Valid tech opportunities pass filters, receive classification, and persist to Postgres."""
-        opp_valid_tech = _make_opp("tech-101", "Software Engineering Intern", "Acme Corp")
-        opp_non_tech = _make_opp("mkt-202", "Marketing Intern", "Brand Corp")
+        """Valid opportunities from any field pass filters, receive classification, and persist to Postgres."""
+        opp_valid_tech = _make_opp("tech-101", "Software Engineering Intern", "Acme Corp", apply_url="https://example.com/tech-101")
+        opp_non_tech = _make_opp("mkt-202", "Marketing Intern", "Brand Corp", apply_url="https://example.com/mkt-202")
         opp_low_quality = _make_opp("bad-303", "SE", "X")  # Too short title/org
 
         adapter = MockAdapter([opp_valid_tech, opp_non_tech, opp_low_quality])
@@ -75,17 +75,16 @@ class TestIngestionPipelineService:
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
-            results = run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+            results = run_ingestion_pipeline(source="simplify")
 
         assert results["processed_sources"] == 1
         assert results["total_fetched"] == 3
-        assert results["total_filtered"] == 2  # non-tech, low-quality
-        assert results["total_persisted"] == 1
+        assert results["total_filtered"] == 1  # low-quality only; non-tech roles are kept
+        assert results["total_persisted"] == 2
 
         mock_save.assert_called_once()
         saved_opps = mock_save.call_args[0][0]
-        assert len(saved_opps) == 1
-        assert saved_opps[0].id == "tech-101"
+        assert [o.id for o in saved_opps] == ["tech-101", "mkt-202"]
 
     def test_rejects_dummy_simulation_records(self):
         """Simulation dummy records (e.g. id='1', '2', '3') must never be persisted."""
@@ -101,7 +100,7 @@ class TestIngestionPipelineService:
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
-            results = run_ingestion_pipeline(source="simplify", strict_tech_only=False)
+            results = run_ingestion_pipeline(source="simplify")
 
         assert results["total_fetched"] == 4
         assert results["total_filtered"] == 3
@@ -141,7 +140,7 @@ class TestIngestionPipelineService:
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
             with pytest.raises(IngestionServiceError) as excinfo:
-                run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+                run_ingestion_pipeline(source="simplify")
 
             assert "Postgres persistence failed" in str(excinfo.value)
 
@@ -164,7 +163,7 @@ class TestIncrementalPersistence:
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
-            results = run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+            results = run_ingestion_pipeline(source="simplify")
 
         assert [len(c.args[0]) for c in mock_save.call_args_list] == [10, 10, 5]
         assert results["total_persisted"] == 25
@@ -181,7 +180,7 @@ class TestIncrementalPersistence:
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
             with pytest.raises(IngestionServiceError):
-                run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+                run_ingestion_pipeline(source="simplify")
 
         assert mock_save.call_count == 2
         assert mock_classify.call_count == 20
@@ -203,7 +202,7 @@ class TestQuotaAwareClassification:
             patch("app.services.postgres_service.save_opportunities") as mock_save,
             patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("simplify", adapter)]),
         ):
-            results = run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+            results = run_ingestion_pipeline(source="simplify")
 
         assert [c.args[0].id for c in mock_classify.call_args_list] == ["new-1"]
         assert results["total_reused"] == 1
@@ -230,7 +229,7 @@ class TestQuotaAwareClassification:
             patch("app.services.ingestion_service.get_adapters_for_source",
                   return_value=[("simplify", MockAdapter(opps))]),
         ):
-            results = run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+            results = run_ingestion_pipeline(source="simplify")
 
         assert mock_classify.call_count == 2
         assert results["quota_exhausted"] is True
@@ -255,7 +254,7 @@ class TestEmbeddingDuringIngestion:
             patch("app.services.ingestion_service.get_adapters_for_source",
                   return_value=[("simplify", MockAdapter(opps))]),
         ):
-            return run_ingestion_pipeline(source="simplify", strict_tech_only=True)
+            return run_ingestion_pipeline(source="simplify")
 
     def test_embeds_only_new_or_changed_listings(self, embeddings):
         from app.services import matching
