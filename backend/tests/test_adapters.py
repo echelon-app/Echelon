@@ -109,6 +109,19 @@ class TestSimplifyJobsAdapter:
             opps = list(adapter.fetch_opportunities())
 
         assert opps == []
+        assert adapter.completed_sources == set()
+
+    def test_marks_source_complete_only_after_a_non_empty_fetch(self):
+        listing = {"id": "x", "company_name": "Acme", "title": "Analyst Intern",
+                   "url": "https://example.com/x", "active": True}
+        for listings, expected in [([listing], {SimplifyJobsAdapter.SOURCE_NAME}), ([], set())]:
+            mock_response = MagicMock()
+            mock_response.read.return_value = json.dumps(listings).encode("utf-8")
+            mock_response.__enter__.return_value = mock_response
+            adapter = SimplifyJobsAdapter()
+            with patch("urllib.request.urlopen", return_value=mock_response):
+                list(adapter.fetch_opportunities())
+            assert adapter.completed_sources == expected
 
 
 from app.ingestion.virginia_tech import VirginiaTechAdapter

@@ -64,6 +64,7 @@ def main() -> None:
         logger.info("  Reused:      %d (already classified)", results.get("reused", 0))
         logger.info("  Embedded:    %d", results.get("embedded", 0))
         logger.info("  Persisted:   %d", results["persisted"])
+        logger.info("  Deactivated: %d (no longer listed by their source)", results.get("deactivated", 0))
         if results.get("quota_exhausted"):
             logger.warning("Daily Gemini quota ran out; re-run after midnight Pacific to classify the rest.")
         if results.get("embed_quota_exhausted"):

@@ -22,6 +22,7 @@ class SimplifyJobsAdapter(BaseSourceAdapter):
         "https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/"
         "dev/.github/scripts/listings.json"
     )
+    SOURCE_NAME = "SimplifyJobs Summer2027"
     SOURCE_URL = (
         "https://github.com/SimplifyJobs/Summer2027-Internships/"
         "blob/dev/.github/scripts/listings.json"
@@ -82,7 +83,7 @@ class SimplifyJobsAdapter(BaseSourceAdapter):
             opportunity_type="internship",
             description=title.strip(),
             source_url=self.SOURCE_URL,
-            source_name="SimplifyJobs Summer2027",
+            source_name=self.SOURCE_NAME,
             source_age=self._posted_date(listing.get("date_posted")),
             active=True,
             first_seen_at=now,
@@ -100,6 +101,7 @@ class SimplifyJobsAdapter(BaseSourceAdapter):
 
     def fetch_opportunities(self) -> Iterator[Opportunity]:
         """Fetch active, visible opportunities from the canonical JSON store."""
+        self.completed_sources = set()
         try:
             request = urllib.request.Request(
                 self.URL, headers={"User-Agent": "Mozilla/5.0"}
@@ -118,6 +120,8 @@ class SimplifyJobsAdapter(BaseSourceAdapter):
             opportunity = self._parse_listing(listing)
             if opportunity is not None:
                 yield opportunity
+        if listings:
+            self.completed_sources.add(self.SOURCE_NAME)
 
 
 if __name__ == "__main__":

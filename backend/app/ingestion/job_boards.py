@@ -62,6 +62,10 @@ def load_boards(path: Path = BOARDS_FILE) -> list[dict[str, str]]:
     return [b for b in boards if b.get("ats") in ("greenhouse", "lever", "ashby") and b.get("board") and b.get("name")]
 
 
+def source_name(board: dict[str, str]) -> str:
+    return f"{board['name']} careers ({board['ats'].capitalize()})"
+
+
 def is_early_career(title: str) -> bool:
     return bool(_EARLY_CAREER.search(title)) and not _NOT_FOR_COLLEGE.search(title)
 
@@ -150,6 +154,7 @@ class JobBoardsAdapter(BaseSourceAdapter):
         self.client = client
 
     def fetch_opportunities(self) -> Iterator[Opportunity]:
+        self.completed_sources = set()
         own_client = self.client is None
         client = self.client or httpx.Client(timeout=30.0, follow_redirects=True)
         try:
@@ -180,6 +185,8 @@ class JobBoardsAdapter(BaseSourceAdapter):
                 kept += 1
                 yield opp
         logger.info("Job board %s/%s: kept %d of %d postings", ats, token, kept, len(postings or []))
+        if postings:
+            self.completed_sources.add(source_name(board))
 
     @staticmethod
     def _build(
@@ -205,7 +212,7 @@ class JobBoardsAdapter(BaseSourceAdapter):
             opportunity_type=opportunity_type,
             description=(description or title)[:_DESCRIPTION_CHARS],
             source_url=source_url,
-            source_name=f"{board['name']} careers ({board['ats'].capitalize()})",
+            source_name=source_name(board),
             active=True,
             first_seen_at=now,
             last_seen_at=now,

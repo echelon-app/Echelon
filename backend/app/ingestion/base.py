@@ -10,7 +10,10 @@ class BaseSourceAdapter(ABC):
     """Abstract base class for all opportunity ingestion sources."""
 
     def __init__(self):
-        pass
+        # ``source_name`` values this adapter fetched completely in its last run (and that listed at least one
+        # posting). Ingestion marks stored listings from these sources that weren't seen inactive. Adapters that
+        # can't tell when a source was read completely leave it empty, and nothing of theirs is deactivated.
+        self.completed_sources: set[str] = set()
 
     @abstractmethod
     def fetch_opportunities(self) -> Iterator[Opportunity]:

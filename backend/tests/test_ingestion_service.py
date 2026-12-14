@@ -337,3 +337,70 @@ class TestEmbeddingDuringIngestion:
         assert embeddings["embed"].call_count == 1
         assert results["embed_quota_exhausted"] is True
         assert results["total_persisted"] == 25
+
+
+class TestDeactivatingClosedListings:
+    @staticmethod
+    def _adapter(opps, completed):
+        adapter = MockAdapter(opps)
+        adapter.completed_sources = set(completed)
+        return adapter
+
+    @staticmethod
+    def _opps(n, source="Acme careers (Greenhouse)"):
+        return [
+            _make_opp(f"gh-{i}", f"Finance Intern {i}", "Acme", apply_url=f"https://example.com/gh/{i}").model_copy(
+                update={"source_name": source}
+            )
+            for i in range(n)
+        ]
+
+    def _run(self, adapter, max_items=None, deactivate=None):
+        with (
+            patch("app.services.gemini_service.classify_opportunity", return_value=None),
+            patch("app.services.postgres_service.save_opportunities"),
+            patch(
+                "app.services.postgres_service.deactivate_missing_opportunities",
+                **(deactivate or {"return_value": 2}),
+            ) as mock_deactivate,
+            patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("boards", adapter)]),
+        ):
+            return run_ingestion_pipeline(source="boards", max_items=max_items), mock_deactivate
+
+    def test_deactivates_unseen_listings_of_completed_sources(self):
+        results, mock_deactivate = self._run(self._adapter(self._opps(3), {"Acme careers (Greenhouse)"}))
+        mock_deactivate.assert_called_once_with("Acme careers (Greenhouse)", ["gh-0", "gh-1", "gh-2"])
+        assert results["deactivated"] == 2
+
+    def test_listings_left_out_by_max_items_still_count_as_seen(self):
+        _, mock_deactivate = self._run(self._adapter(self._opps(3), {"Acme careers (Greenhouse)"}), max_items=1)
+        assert mock_deactivate.call_args.args[1] == ["gh-0", "gh-1", "gh-2"]
+
+    def test_completed_source_with_nothing_passing_deactivates_everything_of_it(self):
+        _, mock_deactivate = self._run(self._adapter([], {"Acme careers (Greenhouse)"}))
+        mock_deactivate.assert_called_once_with("Acme careers (Greenhouse)", [])
+
+    def test_sources_not_fetched_completely_are_left_alone(self):
+        results, mock_deactivate = self._run(self._adapter(self._opps(3), set()))
+        mock_deactivate.assert_not_called()
+        assert results["deactivated"] == 0
+
+    def test_deactivation_failure_does_not_fail_the_run(self):
+        results, _ = self._run(
+            self._adapter(self._opps(2), {"Acme careers (Greenhouse)"}),
+            deactivate={"side_effect": PostgresServiceError("lost")},
+        )
+        assert results["persisted"] == 2
+        assert results["deactivated"] == 0
+
+    def test_no_deactivation_when_saving_fails(self):
+        adapter = self._adapter(self._opps(2), {"Acme careers (Greenhouse)"})
+        with (
+            patch("app.services.gemini_service.classify_opportunity", return_value=None),
+            patch("app.services.postgres_service.save_opportunities", side_effect=PostgresServiceError("down")),
+            patch("app.services.postgres_service.deactivate_missing_opportunities") as mock_deactivate,
+            patch("app.services.ingestion_service.get_adapters_for_source", return_value=[("boards", adapter)]),
+        ):
+            with pytest.raises(IngestionServiceError):
+                run_ingestion_pipeline(source="boards")
+        mock_deactivate.assert_not_called()

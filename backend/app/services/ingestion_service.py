@@ -72,6 +72,7 @@ def run_ingestion_pipeline(
     raw_items = []
     processed_sources = 0
     failed_sources = []
+    completed_sources: set[str] = set()
     for source_name, adapter in adapters_to_run:
         logger.info("Running adapter: %s", adapter.__class__.__name__)
         try:
@@ -79,6 +80,7 @@ def run_ingestion_pipeline(
             logger.info("Adapter %s returned %d items", adapter.__class__.__name__, len(items))
             raw_items.extend(items)
             processed_sources += 1
+            completed_sources |= getattr(adapter, "completed_sources", set())
         except Exception as e:
             logger.error("Adapter %s failed: %s", adapter.__class__.__name__, e)
             failed_sources.append(source_name)
@@ -97,6 +99,12 @@ def run_ingestion_pipeline(
     passed_items = pipeline.process_batch(legit_items)
     filtered_count = len(raw_items) - len(passed_items)
     logger.info("Passed ingestion filters: %d opportunities.", len(passed_items))
+
+    # Everything that passed counts as still listed, including items --max-items leaves for a later run.
+    seen_ids_by_source: dict[str, list[str]] = {name: [] for name in completed_sources}
+    for opp in passed_items:
+        if opp.source_name in seen_ids_by_source:
+            seen_ids_by_source[opp.source_name].append(opp.id)
 
     if max_items is not None and max_items > 0:
         passed_items = passed_items[:max_items]
@@ -168,6 +176,19 @@ def run_ingestion_pipeline(
                 # Embeddings improve ranking but aren't required; a later run fills them in.
                 logger.warning("Embedding skipped for a batch of %d listings: %s", len(batch), exc)
 
+    # 6. Listings a completely fetched source no longer lists have closed: take them out of the feed.
+    deactivated_count = 0
+    for name, seen_ids in sorted(seen_ids_by_source.items()):
+        try:
+            closed = postgres_service.deactivate_missing_opportunities(name, seen_ids)
+        except Exception as exc:
+            # Closed listings stay in the feed until the next run; everything new is already saved.
+            logger.error("Failed to deactivate closed listings from %s: %s", name, exc)
+            continue
+        if closed:
+            logger.info("Deactivated %d listings no longer listed by %s.", closed, name)
+        deactivated_count += closed
+
     return {
         "processed_sources": processed_sources,
         "failed_sources": failed_sources,
@@ -179,12 +200,14 @@ def run_ingestion_pipeline(
         "total_embedded": embedded_count,
         "embed_quota_exhausted": embed_quota_exhausted,
         "total_persisted": persisted_count,
+        "total_deactivated": deactivated_count,
         "fetched": len(raw_items),
         "filtered": len(passed_items),
         "classified": classified_count,
         "reused": reused_count,
         "embedded": embedded_count,
         "persisted": persisted_count,
+        "deactivated": deactivated_count,
     }
 
 
