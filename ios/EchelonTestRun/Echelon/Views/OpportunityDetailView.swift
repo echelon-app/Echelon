@@ -58,8 +58,12 @@ public struct OpportunityDetailView: View {
                                 .background(AppTheme.SwiftUIColors.border)
                                 .padding(.vertical, 8)
                             
-                            // 3. AI Match & Chatbot Section
-                            chatbotSection
+                            // 3. AI Match & Chatbot Section (without the chat while it's off)
+                            if FeatureFlags.aiChatEnabled {
+                                chatbotSection
+                            } else if let analysis = opportunity.matchAnalysis {
+                                matchAnalysisCard(analysis: analysis)
+                            }
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 18)

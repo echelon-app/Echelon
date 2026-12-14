@@ -28,7 +28,7 @@ them. It covers internships, entry-level and experienced roles, research and cam
 | Swipes & matches | `POST /api/swipes`, `/api/saved`; Matches screen; applications stored on the backend (1.27) | Interviewing / offer / rejected stages the student sets by hand |
 | Content | SimplifyJobs + 1 VT page; classification on `gemini-3.5-flash-lite` with retries, quota handling, reuse; embeddings at ingestion; ~26 listings on Openship | Many more listings; non-tech sources (VT departments, public feeds); type/level tags; all-majors taxonomy |
 | Notifications | | APNs, device tokens, daily deadline / new-match job |
-| AI chat | `POST /api/agent/chat`; chat on the detail screen (still visible) | Hide behind a flag for the beta (not built) |
+| AI chat | `POST /api/agent/chat`; chat on the detail screen and Chats tab, hidden for the beta by `FeatureFlags.aiChatEnabled` (1.28) | |
 | Infra | Postgres on Openship (migrations at startup); HTTPS at `https://echelon-api.opsh.io`; iOS URL from build config; secrets on Openship | Gemini billing; DB backups; custom domain; remove legacy Databricks code |
 
 ## 3. Beta goals and success metrics
@@ -163,7 +163,7 @@ Merged and deployed through PR #17. Suggested order for the next sessions:
    hand-set later stages (needs a Matches screen control and an update endpoint).
 5. **Account deletion:** `DELETE /api/profile` removing profile, swipes, saves (§4.7). Done in 1.26: the backend
    also deletes the Firebase user; applications, device tokens and the resume PDF join it when they exist.
-6. **Hide the AI chat** behind a flag for the beta (§5).
+6. **Hide the AI chat** behind a flag for the beta (§5). Done in 1.28.
 7. **Notifications** (§4.6), **Sign in with Apple** and the **privacy manifest** (§4.7), **TestFlight** (§4.8).
 
 Smaller follow-ups:

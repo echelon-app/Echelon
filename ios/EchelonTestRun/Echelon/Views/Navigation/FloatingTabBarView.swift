@@ -13,10 +13,11 @@ class FloatingTabBarView: UIView {
     private var activeIndicator = UIView()
     private var selectedIndex: Int = 0
     
+    /// Must list the same tabs, in the same order, as `MainFloatingTabBarController`'s view controllers.
     private let tabs: [(title: String, icon: String)] = [
         ("Discover", "safari.fill"),
-        ("Matches", "bolt.fill"),
-        ("Chats", "message.fill"),
+        ("Matches", "bolt.fill")
+    ] + (FeatureFlags.aiChatEnabled ? [("Chats", "message.fill")] : []) + [
         ("Profile", "person.crop.circle.fill")
     ]
     

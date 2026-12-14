@@ -243,8 +243,9 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
   Major/minor use `ProgramField` (VT's official list, or "Keep it anyway"). If the vocab call fails, entries are
   accepted so students aren't blocked. Profile Settings still uses its own simple editors. The Profile tab's
   resume re-import saves explicitly after parsing.
-- The opportunity-detail AI chat should be hidden behind a flag for the beta (not built yet; it's still visible);
-  AI coaching comes after the beta.
+- The AI chat is off for the beta: `FeatureFlags.aiChatEnabled = false` (`ios/.../Models/FeatureFlags.swift`) hides
+  the Chats tab and the detail screen's AI Advisor; the match score/reason card stays. `POST /api/agent/chat` still
+  works. AI coaching comes after the beta.
 - `POST /api/profile` stores `university`, `minor` and `school` (`'vt'`) on `student_profiles`, and the student's
   work modes and locations on `career_preferences` (`work_modes`, `preferred_locations`, migration
   `0003_profile_preferences.sql`); `GET /api/profile/me` returns them as `ProfileResponse`. The agent chat can add
