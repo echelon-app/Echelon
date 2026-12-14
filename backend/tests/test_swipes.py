@@ -53,11 +53,65 @@ def test_get_saved_opportunities(client: TestClient, mocker):
     _authenticate()
     # Returning a mock opportunity dict that matches the canonical schema slightly
     mocker.patch("app.services.postgres_service.get_saved_opportunities", return_value=[])
+    mocker.patch("app.services.postgres_service.get_applications", return_value=[])
     
     response = client.get("/api/saved", headers={"Authorization": "Bearer fake_token"})
     assert response.status_code == 200
     assert response.json()["student_id"] == "student1"
     assert response.json()["opportunities"] == []
+    assert response.json()["applications"] == []
+
+
+def test_saved_list_includes_applications(client: TestClient, mocker):
+    from datetime import datetime, timezone
+
+    from app.models.swipe import Application
+
+    _authenticate()
+    mocker.patch("app.services.postgres_service.get_saved_opportunities", return_value=[])
+    mocker.patch(
+        "app.services.postgres_service.get_applications",
+        return_value=[Application(opportunity_id="opp1", applied_at=datetime(2026, 12, 1, tzinfo=timezone.utc))],
+    )
+    response = client.get("/api/saved", headers={"Authorization": "Bearer fake_token"})
+    assert response.json()["applications"] == [
+        {"opportunity_id": "opp1", "status": "applied", "applied_at": "2026-12-01T00:00:00Z"}
+    ]
+
+
+def test_apply_requires_auth(client: TestClient):
+    assert client.post("/api/opportunities/opp1/apply").status_code == 401
+
+
+def test_apply_to_unknown_opportunity_returns_404(client: TestClient, mocker):
+    _authenticate()
+    mocker.patch("app.services.postgres_service.get_opportunity", return_value=None)
+    record = mocker.patch("app.services.postgres_service.record_application")
+    response = client.post("/api/opportunities/missing/apply", headers={"Authorization": "Bearer fake_token"})
+    assert response.status_code == 404
+    record.assert_not_called()
+
+
+def test_apply_records_application(client: TestClient, mocker):
+    from datetime import datetime, timezone
+
+    from app.models.swipe import Application
+
+    _authenticate()
+    mocker.patch("app.services.postgres_service.get_opportunity", return_value={"id": "opp1"})
+    record = mocker.patch(
+        "app.services.postgres_service.record_application",
+        return_value=Application(opportunity_id="opp1", applied_at=datetime(2026, 12, 1, tzinfo=timezone.utc)),
+    )
+    # The app sends {"student_id": ...}; the body is ignored, the token decides who applied.
+    response = client.post(
+        "/api/opportunities/opp1/apply",
+        json={"student_id": "someone-else"},
+        headers={"Authorization": "Bearer fake_token"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"opportunity_id": "opp1", "status": "applied", "applied_at": "2026-12-01T00:00:00Z"}
+    record.assert_called_once_with("student1", "opp1")
 
 def test_delete_saved_opportunity(client: TestClient, mocker):
     _authenticate()

@@ -201,7 +201,7 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
   `https://echelon-api.opsh.io`), exposed as Info.plist `APIBaseURL` and read by `APIService.resolveBaseURL`.
   For a local backend, set an `API_BASE_URL` environment variable in your Xcode scheme (Debug builds only; don't commit
   scheme changes). `Info.plist` still has an ATS exception for an old LAN IP.
-- **iOS calls endpoints the backend lacks**: `POST /api/opportunities/{id}/apply`, `POST /api/chat` (fallback).
+- **iOS calls an endpoint the backend lacks**: `POST /api/chat` (fallback).
 - iOS mixes UIKit (`Controllers/`, `MainFloatingTabBarController` is the tab shell) and SwiftUI (`Views/`).
   Firebase is configured in `EchelonApp.swift` (`FirebaseApp.configure()` from `GoogleService-Info.plist`).
 - `GoogleService-Info.plist` is often locally modified; don't commit changes to it casually.
@@ -225,7 +225,11 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
   never add sample or placeholder opportunities back.
 - Career tracks move from 14 tech-only tracks (`gemini_service.classify_opportunity`) to an all-majors taxonomy.
 - Gemini rerank is off by default (`GEMINI_RERANK_ENABLED`). Keep feeds working with zero Gemini calls.
-- `POST /api/opportunities/{id}/apply` is called by iOS but not implemented yet.
+- Applications: `POST /api/opportunities/{id}/apply` stores one row per student and listing in `applications`
+  (migration `0004`, status `applied`; `interviewing`/`offer`/`rejected` are allowed but nothing sets them yet).
+  `GET /api/saved` returns `applications` with the matches; the Matches screen merges them (`MatchSync.merge`) so
+  Applied survives a reinstall, and re-sends applications the backend missed. Removing a match deletes it and its
+  application on the backend (`DELETE /api/saved/{id}`).
 - App Store launch work (Sign in with Apple, deployment, privacy manifest) is tracked in `AUTH_AND_DEPLOYMENT_ROADMAP.md`.
 - No refresh limit (removed from iOS too). The backend excludes every listing the student has swiped (either
   direction, `postgres_service.get_swiped_opportunity_ids`), so each load brings new cards; the app shows "Load More"

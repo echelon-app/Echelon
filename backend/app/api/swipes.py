@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import get_current_user
-from app.models.swipe import Swipe
+from app.models.swipe import Application, Swipe
 from app.schemas.requests import SwipeRequest
 from app.schemas.responses import (
     SavedOpportunitiesResponse,
@@ -54,11 +54,12 @@ async def record_swipe(
 async def get_saved_opportunities(
     current_user: dict = Depends(get_current_user),
 ):
-    """Get all saved (right-swiped) opportunities for a student."""
+    """Get all saved (right-swiped) opportunities for a student, and which they applied to."""
     student_id = current_user["uid"]
     return SavedOpportunitiesResponse(
         student_id=student_id,
         opportunities=postgres_service.get_saved_opportunities(student_id),
+        applications=postgres_service.get_applications(student_id),
     )
 
 
@@ -80,9 +81,21 @@ async def delete_saved_opportunity(
     opportunity_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Remove a saved opportunity; repeated deletes remain successful."""
+    """Remove a saved opportunity and its application; repeated deletes remain successful."""
     student_id = current_user["uid"]
     if postgres_service.get_opportunity(opportunity_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Opportunity not found.")
     postgres_service.remove_saved_opportunity(student_id, opportunity_id)
     return {"status": "success"}
+
+
+@router.post("/opportunities/{opportunity_id}/apply", response_model=Application)
+async def apply_to_opportunity(
+    opportunity_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Record that the student applied (moves the match to Applied). Idempotent."""
+    student_id = current_user["uid"]
+    if postgres_service.get_opportunity(opportunity_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Opportunity not found.")
+    return postgres_service.record_application(student_id, opportunity_id)

@@ -603,6 +603,51 @@ extension StudentProfile {
     }
 }
 
+// MARK: - Match Sync
+
+/// The result of merging the backend's matches into the device's.
+public struct MatchSyncResult: Equatable {
+    public var notApplied: [MatchedOpportunity]
+    public var applied: [MatchedOpportunity]
+    /// Applied on the device but not on the backend (e.g. the apply call failed): send them again.
+    public var unsyncedApplicationIds: [String]
+}
+
+public enum MatchSync {
+    /// Adds backend matches the device lacks, moves matches the backend says were applied to into
+    /// Applied, and lists device applications the backend doesn't have. Never removes a match.
+    public static func merge(
+        notApplied: [MatchedOpportunity],
+        applied: [MatchedOpportunity],
+        backend: SavedMatches,
+        now: Date = Date()
+    ) -> MatchSyncResult {
+        var notApplied = notApplied
+        var applied = applied
+        let backendApplications = Dictionary(
+            backend.applications.map { ($0.opportunityId, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+
+        for card in backend.opportunities {
+            let isApplied = applied.contains { $0.opportunity.id == card.id }
+            let localIndex = notApplied.firstIndex { $0.opportunity.id == card.id }
+            if let application = backendApplications[card.id] {
+                guard !isApplied else { continue }
+                var match = localIndex.map { notApplied.remove(at: $0) }
+                    ?? MatchedOpportunity(id: UUID().uuidString, opportunity: card, matchedAt: now)
+                match.applicationStatus = .applied
+                match.appliedAt = application.appliedDate ?? now
+                applied.append(match)
+            } else if !isApplied && localIndex == nil {
+                notApplied.append(MatchedOpportunity(id: UUID().uuidString, opportunity: card, matchedAt: now))
+            }
+        }
+
+        let unsynced = applied.map(\.opportunity.id).filter { backendApplications[$0] == nil }
+        return MatchSyncResult(notApplied: notApplied, applied: applied, unsyncedApplicationIds: unsynced)
+    }
+}
+
 // MARK: - Opportunity Card Model
 
 public struct OpportunityCard: Codable, Identifiable, Equatable, Hashable {
@@ -969,14 +1014,39 @@ public struct SwipeResponse: Codable, Identifiable, Equatable {
     }
 }
 
-public struct ApplyResponse: Codable, Equatable {
-    public let success: Bool?
-    public let message: String?
+/// An application stored on the backend (`POST /api/opportunities/{id}/apply`, and `applications` in `GET /api/saved`).
+public struct ApplicationRecord: Codable, Equatable {
+    public let opportunityId: String
+    public let status: String?
+    public let appliedAt: String?
 
-    public init(success: Bool? = true, message: String? = nil) {
-        self.success = success
-        self.message = message
+    enum CodingKeys: String, CodingKey {
+        case opportunityId = "opportunity_id"
+        case status
+        case appliedAt = "applied_at"
     }
+
+    public init(opportunityId: String, status: String? = "applied", appliedAt: String? = nil) {
+        self.opportunityId = opportunityId
+        self.status = status
+        self.appliedAt = appliedAt
+    }
+
+    /// `applied_at` as a date (the backend sends ISO 8601, sometimes with fractional seconds).
+    public var appliedDate: Date? {
+        guard let appliedAt else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: appliedAt) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: appliedAt)
+    }
+}
+
+/// The student's matches as the backend stores them (`GET /api/saved`).
+public struct SavedMatches: Equatable {
+    public let opportunities: [OpportunityCard]
+    public let applications: [ApplicationRecord]
 }
 
 public struct HealthResponse: Codable, Equatable {

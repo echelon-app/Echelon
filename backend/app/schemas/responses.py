@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.models.recommendation import RecommendationsResponse
+from app.models.swipe import Application
 
 
 class HealthResponse(BaseModel):
@@ -35,6 +36,8 @@ from app.models.opportunity import Opportunity
 class SavedOpportunitiesResponse(BaseModel):
     student_id: str
     opportunities: list[Opportunity]
+    # Which of these the student has applied to; the rest are "Not applied".
+    applications: list[Application] = []
 
 
 class SavedOpportunityResponse(BaseModel):
