@@ -60,7 +60,6 @@ def _is_real_opportunity(opp: Opportunity) -> bool:
 
 def run_ingestion_pipeline(
     source: str = "all",
-    strict_tech_only: bool = True,
     max_items: Optional[int] = None,
 ) -> dict[str, Any]:
     """Execute the full ingestion pipeline from source adapters to Postgres."""
@@ -92,7 +91,7 @@ def run_ingestion_pipeline(
         )
 
     # 2. Filter via IngestionPipeline
-    pipeline = IngestionPipeline(strict_tech_only=strict_tech_only)
+    pipeline = IngestionPipeline()
     passed_items = pipeline.process_batch(legit_items)
     filtered_count = len(raw_items) - len(passed_items)
     logger.info("Passed ingestion filters: %d opportunities.", len(passed_items))

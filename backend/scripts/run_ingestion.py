@@ -1,11 +1,10 @@
 """Manual CLI runner for the opportunity ingestion pipeline.
 
-Pulls live opportunities from the configured source adapter, filters them for quality
-and tech domain relevance, enriches them with Gemini career track classification,
+Pulls live opportunities from the configured source adapter, filters them for quality, enriches them with Gemini career track classification,
 and upserts them into Postgres.
 
 Usage:
-    uv run python scripts/run_ingestion.py [--source vt|simplify|all] [--max-items 25] [--allow-non-tech]
+    uv run python scripts/run_ingestion.py [--source vt|simplify|all] [--max-items 25]
 """
 
 import argparse
@@ -50,19 +49,12 @@ def main() -> None:
         default=20,
         help="Maximum number of passed opportunities to classify and persist (default: 20).",
     )
-    parser.add_argument(
-        "--allow-non-tech",
-        action="store_true",
-        help="Disable strict tech-only filtering.",
-    )
-
     args = parser.parse_args()
 
     logger.info("Initializing opportunity ingestion run...")
     try:
         results = run_ingestion_pipeline(
             source=args.source,
-            strict_tech_only=not args.allow_non_tech,
             max_items=args.max_items,
         )
         logger.info("Ingestion completed successfully!")
