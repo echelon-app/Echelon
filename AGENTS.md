@@ -136,8 +136,8 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
    `candidate_retrieval.listing_similarities` takes cosine similarity against all embedded active listings, held
    in an in-memory matrix that reloads only when `get_opportunity_embeddings_version` changes. Any failure, an
    empty profile, or no embedded listings falls back to heuristic-only ranking.
-3. `candidate_retrieval.score_candidates(limit=30, similarities=..., exclude_ids=swiped)`: active opportunities, minus
-   ones the student already swiped, expired deadlines, `INELIGIBLE` ones and those the student's work modes and
+3. `candidate_retrieval.score_candidates(limit=30, similarities=..., exclude_ids=swiped)`: every active opportunity
+   (`get_active_opportunities` has no cap by default; swiped ones are left out in SQL), minus ones the student already swiped, expired deadlines, `INELIGIBLE` ones and those the student's work modes and
    locations rule out (`feed_filters.FeedFilter`: same US state, remote vs on-site read from the location text,
    unreadable locations kept), scored on career-track affinity, skill overlap, interest overlap and a picked city. With similarities, ranks by
    `match_value` = similarity + heuristic nudge (0.01/point, capped at 0.05); unembedded listings go last. Ties: newest
