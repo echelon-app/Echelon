@@ -111,14 +111,21 @@ final class AuthService: ObservableObject {
             Task { @MainActor in
                 guard let self = self else { return }
                 if let user = user {
-                    self.currentUser = user
-                    self.isAuthenticated = true
+                    self.signedIn(user)
                 } else {
                     self.currentUser = nil
                     self.isAuthenticated = false
                 }
             }
         }
+    }
+    
+    /// Records the signed-in user. The data on this device belongs to one account: when a different
+    /// one signs in, it's cleared and onboarding is checked again (see `MatchStore.claimLocalData`).
+    private func signedIn(_ user: User) {
+        currentUser = user
+        MatchStore.shared.claimLocalData(for: user.uid)
+        isAuthenticated = true
     }
     
     deinit {
@@ -139,8 +146,7 @@ final class AuthService: ObservableObject {
         do {
             let result = try await Auth.auth().signIn(withEmail: trimmedEmail, password: password)
             self.stayLoggedIn = stayLoggedIn
-            self.currentUser = result.user
-            self.isAuthenticated = true
+            self.signedIn(result.user)
             
             // Connect data pipeline: fetch token and verify with backend API server
             if let token = try? await result.user.getIDToken() {
@@ -181,8 +187,7 @@ final class AuthService: ObservableObject {
                 UserDefaults.standard.set(phone, forKey: "echelon_phone_\(result.user.uid)")
             }
             self.stayLoggedIn = stayLoggedIn
-            self.currentUser = result.user
-            self.isAuthenticated = true
+            self.signedIn(result.user)
             
             // Connect data pipeline: fetch token and verify with backend API server
             if let token = try? await result.user.getIDToken() {
@@ -210,8 +215,7 @@ final class AuthService: ObservableObject {
             let uiDelegate: AuthUIDelegate? = topVC != nil ? AuthPresentationDelegate(presenter: topVC) : nil
             let credential = try await provider.credential(with: uiDelegate)
             let result = try await Auth.auth().signIn(with: credential)
-            self.currentUser = result.user
-            self.isAuthenticated = true
+            self.signedIn(result.user)
             
             if let token = try? await result.user.getIDToken() {
                 _ = try? await APIService.shared.verifyAuthMe(token: token)
@@ -272,8 +276,7 @@ final class AuthService: ObservableObject {
                 UserDefaults.standard.set(phone, forKey: "echelon_phone_\(result.user.uid)")
             }
             self.stayLoggedIn = stayLoggedIn
-            self.currentUser = result.user
-            self.isAuthenticated = true
+            self.signedIn(result.user)
             
             if let token = try? await result.user.getIDToken() {
                 _ = try? await APIService.shared.verifyAuthMe(token: token)

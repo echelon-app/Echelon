@@ -205,6 +205,10 @@ Read by `core/config.py` from the process environment or the repo-root `.env`. `
 - iOS mixes UIKit (`Controllers/`, `MainFloatingTabBarController` is the tab shell) and SwiftUI (`Views/`).
   Firebase is configured in `EchelonApp.swift` (`FirebaseApp.configure()` from `GoogleService-Info.plist`).
 - `GoogleService-Info.plist` is often locally modified; don't commit changes to it casually.
+- iOS onboarding state (`hasCompletedOnboarding`) and data live in UserDefaults, which a reinstall clears (the Firebase
+  sign-in survives in the Keychain). When signed in without that flag, `OnboardingGateView` asks `GET /api/profile/me`:
+  a profile skips onboarding and is loaded, 404 starts onboarding, other errors offer Try Again. Local data belongs to
+  one account (`MatchStore.claimLocalData`, called from `AuthService.signedIn`); another account signing in clears it.
 - iOS keeps the full `StudentProfile` on the device (UserDefaults). The Profile tab's `MatchStore.syncProfileWithBackend`
   decodes `GET /api/profile/me` as `BackendProfile` and merges it with `StudentProfile.merging`: backend values win for
   the fields it stores, and device-only fields (name, GPA, degree, pay target, resume file) are kept. If the backend
