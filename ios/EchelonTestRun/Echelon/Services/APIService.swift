@@ -197,7 +197,7 @@ public final class APIService {
     }
     
     // MARK: - Saved Opportunities (Databricks)
-    public func getSavedOpportunities() async throws -> [OpportunityCard] {
+    public func getSavedOpportunities() async throws -> SavedMatches {
         guard let url = URL(string: "\(baseURL)/api/saved") else {
             throw APIError.invalidURL
         }
@@ -212,9 +212,10 @@ public final class APIService {
         struct SavedResponse: Decodable {
             let student_id: String?
             let opportunities: [Opportunity]
+            let applications: [ApplicationRecord]?
         }
         let saved = try JSONDecoder().decode(SavedResponse.self, from: data)
-        return saved.opportunities.map { opp in
+        let cards = saved.opportunities.map { opp in
             OpportunityCard(
                 id: opp.id,
                 title: opp.title,
@@ -244,10 +245,24 @@ public final class APIService {
                 accentHex: nil
             )
         }
+        return SavedMatches(opportunities: cards, applications: saved.applications ?? [])
+    }
+
+    /// Removes a match on the backend (and its application). Succeeds if it was already gone.
+    public func removeSavedOpportunity(opportunityId: String) async throws {
+        guard let url = URL(string: "\(baseURL)/api/saved/\(opportunityId)") else {
+            throw APIError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        request.timeoutInterval = 8.0
+        await applyAuthHeader(to: &request)
+        let (_, response) = try await session.data(for: request)
+        try validateResponse(response)
     }
     
     // MARK: - Opportunity Application Submission
-    public func applyOpportunity(studentId: String, opportunityId: String) async throws -> ApplyResponse {
+    public func applyOpportunity(studentId: String, opportunityId: String) async throws -> ApplicationRecord {
         guard let url = URL(string: "\(baseURL)/api/opportunities/\(opportunityId)/apply") else {
             throw APIError.invalidURL
         }
@@ -264,7 +279,7 @@ public final class APIService {
         
         let (data, response) = try await session.data(for: request)
         try validateResponse(response)
-        return try JSONDecoder().decode(ApplyResponse.self, from: data)
+        return try JSONDecoder().decode(ApplicationRecord.self, from: data)
     }
     
     // MARK: - AI Match Chatbot (Calls Echelon Agent Service)

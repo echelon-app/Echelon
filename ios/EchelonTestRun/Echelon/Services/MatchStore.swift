@@ -96,6 +96,14 @@ public final class MatchStore: ObservableObject {
         notAppliedMatches.removeAll { $0.opportunity.id == opportunityId }
         appliedMatches.removeAll { $0.opportunity.id == opportunityId }
         saveState()
+        // Also on the backend, or the next sync would bring it back.
+        Task {
+            do {
+                try await APIService.shared.removeSavedOpportunity(opportunityId: opportunityId)
+            } catch {
+                print("MATCH SYNC: removing \(opportunityId) failed: \(error.localizedDescription)")
+            }
+        }
     }
     
     public func applicationStatus(for opportunityId: String) -> ApplicationStatus {
@@ -162,28 +170,25 @@ public final class MatchStore: ObservableObject {
         saveState()
     }
     
-    // MARK: - Backend Databricks Saved Opportunities Sync
+    // MARK: - Backend Matches Sync
+
+    /// Brings in the backend's matches and applications (so Applied survives a reinstall) and
+    /// re-sends applications the backend missed.
     public func fetchSavedOpportunitiesFromBackend() {
         Task {
-            do {
-                let savedCards = try await APIService.shared.getSavedOpportunities()
-                await MainActor.run {
-                    for opp in savedCards {
-                        if !self.notAppliedMatches.contains(where: { $0.opportunity.id == opp.id }) &&
-                           !self.appliedMatches.contains(where: { $0.opportunity.id == opp.id }) {
-                            let match = MatchedOpportunity(
-                                id: UUID().uuidString,
-                                opportunity: opp,
-                                applicationStatus: .notApplied,
-                                matchedAt: Date()
-                            )
-                            self.notAppliedMatches.append(match)
-                        }
-                    }
-                    self.saveState()
-                }
-            } catch {
-                // Ignore background sync errors
+            guard let saved = try? await APIService.shared.getSavedOpportunities() else { return }
+            let result = MatchSync.merge(
+                notApplied: self.notAppliedMatches, applied: self.appliedMatches, backend: saved
+            )
+            if result.notApplied != self.notAppliedMatches || result.applied != self.appliedMatches {
+                self.notAppliedMatches = result.notApplied
+                self.appliedMatches = result.applied
+                self.saveState()
+            }
+            for id in result.unsyncedApplicationIds {
+                _ = try? await APIService.shared.applyOpportunity(
+                    studentId: self.studentProfile.id, opportunityId: id
+                )
             }
         }
     }

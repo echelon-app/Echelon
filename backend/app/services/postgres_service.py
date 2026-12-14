@@ -25,6 +25,7 @@ from app.core.config import settings
 from app.models.opportunity import CareerTrackAffinity, Opportunity
 from app.models.recommendation import CareerPreferences
 from app.models.student import StudentProfile
+from app.models.swipe import Application
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +197,7 @@ def get_student_profile(firebase_uid: str) -> Optional[StudentProfile]:
 # Every table holding a student's data, keyed by Firebase UID. Add new per-student tables here
 # so account deletion removes them too.
 _STUDENT_DATA_TABLES = (
+    ("applications", "student_id"),
     ("swipes", "student_id"),
     ("saved_opportunities", "student_id"),
     ("career_preferences", "firebase_uid"),
@@ -423,12 +425,16 @@ def save_saved_opportunity(student_id: str, opportunity_id: str) -> None:
 
 
 def remove_saved_opportunity(student_id: str, opportunity_id: str) -> None:
-    """Remove a saved opportunity (no-op if it wasn't saved)."""
+    """Remove a saved opportunity and any application to it (no-op if neither exists).
+
+    Removing a match means the student isn't pursuing it, so its application goes too.
+    """
     with _connection() as conn:
-        conn.execute(
-            "DELETE FROM saved_opportunities WHERE student_id = %s AND opportunity_id = %s",
-            (student_id, opportunity_id),
-        )
+        for table in ("applications", "saved_opportunities"):
+            conn.execute(
+                f"DELETE FROM {table} WHERE student_id = %s AND opportunity_id = %s",
+                (student_id, opportunity_id),
+            )
 
 
 def get_saved_opportunities(student_id: str) -> list[Opportunity]:
@@ -445,6 +451,54 @@ def get_saved_opportunities(student_id: str) -> list[Opportunity]:
             (student_id,),
         ).fetchall()
     return _rows_to_opportunities(rows)
+
+
+# ---------------------------------------------------------------------------
+# Applications
+# ---------------------------------------------------------------------------
+
+
+def record_application(student_id: str, opportunity_id: str) -> Application:
+    """Record that the student applied, and keep the opportunity saved (it's one of their matches).
+
+    Idempotent: applying again keeps the first ``applied_at`` and any later status.
+    """
+    with _connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO saved_opportunities (student_id, opportunity_id)
+            VALUES (%s, %s) ON CONFLICT DO NOTHING
+            """,
+            (student_id, opportunity_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO applications (student_id, opportunity_id)
+            VALUES (%s, %s) ON CONFLICT DO NOTHING
+            """,
+            (student_id, opportunity_id),
+        )
+        row = conn.execute(
+            """
+            SELECT opportunity_id, status, applied_at FROM applications
+            WHERE student_id = %s AND opportunity_id = %s
+            """,
+            (student_id, opportunity_id),
+        ).fetchone()
+    return Application(**row)
+
+
+def get_applications(student_id: str) -> list[Application]:
+    """The student's applications, most recent first."""
+    with _connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT opportunity_id, status, applied_at FROM applications
+            WHERE student_id = %s ORDER BY applied_at DESC
+            """,
+            (student_id,),
+        ).fetchall()
+    return [Application(**r) for r in rows]
 
 
 # ---------------------------------------------------------------------------

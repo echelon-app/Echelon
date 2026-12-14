@@ -203,6 +203,32 @@ class TestDeleteStudentData:
 
 
 @integration
+class TestApplications:
+    def test_apply_is_idempotent_and_keeps_the_match_saved(self, db):
+        postgres_service.save_opportunity(_opportunity())
+        first = postgres_service.record_application("uid-1", "opp-1")
+        again = postgres_service.record_application("uid-1", "opp-1")
+        assert first.status == "applied"
+        assert again.applied_at == first.applied_at
+        assert postgres_service.get_applications("uid-1") == [first]
+        assert [o.id for o in postgres_service.get_saved_opportunities("uid-1")] == ["opp-1"]
+        assert postgres_service.get_applications("uid-2") == []
+
+    def test_removing_the_match_removes_the_application(self, db):
+        postgres_service.save_opportunity(_opportunity())
+        postgres_service.record_application("uid-1", "opp-1")
+        postgres_service.remove_saved_opportunity("uid-1", "opp-1")
+        assert postgres_service.get_applications("uid-1") == []
+        assert postgres_service.get_saved_opportunities("uid-1") == []
+
+    def test_account_deletion_removes_applications(self, db):
+        postgres_service.save_opportunity(_opportunity())
+        postgres_service.record_application("uid-1", "opp-1")
+        postgres_service.delete_student_data("uid-1")
+        assert postgres_service.get_applications("uid-1") == []
+
+
+@integration
 class TestOpportunities:
     def test_round_trip(self, db):
         opp = _opportunity()

@@ -124,7 +124,7 @@ Response: the saved `ProfileResponse` (same shape as `GET /api/profile/me`).
 
 Requires: `Authorization: Bearer <Firebase ID Token>`
 
-Deletes the authenticated student's account: profile, preferences, swipes and saved opportunities, then the
+Deletes the authenticated student's account: profile, preferences, swipes, saved opportunities and applications, then the
 Firebase Auth user (server-side, so no recent sign-in is needed). Data is deleted first, so a failure never leaves
 data behind for a deleted sign-in. Safe to retry; deleting an account that is already gone succeeds.
 
@@ -261,7 +261,8 @@ Response: `SwipeResponse`
 
 Requires: `Authorization: Bearer <Firebase ID Token>`
 
-Response: `SavedOpportunitiesResponse`
+Response: `SavedOpportunitiesResponse` (the student's matches, most recently saved first, and which of them they
+applied to; the rest are "Not applied")
 ```json
 {
   "student_id": "user123",
@@ -271,6 +272,9 @@ Response: `SavedOpportunitiesResponse`
       "title": "Systems Software Intern",
       ...
     }
+  ],
+  "applications": [
+    {"opportunity_id": "opp-001", "status": "applied", "applied_at": "2026-12-13T15:04:05.123456Z"}
   ]
 }
 ```
@@ -297,6 +301,8 @@ Response:
 
 Requires: `Authorization: Bearer <Firebase ID Token>`
 
+Removes the match and any application to it. A left swipe does the same.
+
 Response:
 ```json
 {
@@ -304,6 +310,24 @@ Response:
 }
 ```
 *Label: UNIT-TESTED*
+
+---
+
+## POST /api/opportunities/{opportunity_id}/apply
+
+Requires: `Authorization: Bearer <Firebase ID Token>`
+
+Records that the student applied, which moves the match to *Applied*. It also saves the opportunity as a match if
+it wasn't one. Any request body is ignored (the token identifies the student). Idempotent: applying again
+returns the first `applied_at` and keeps the current status.
+
+Response: `Application`
+```json
+{"opportunity_id": "opp-001", "status": "applied", "applied_at": "2026-12-13T15:04:05.123456Z"}
+```
+`status` is one of `applied`, `interviewing`, `offer`, `rejected` (only `applied` is set today).
+
+Errors: `404` `"Opportunity not found."`
 
 ---
 
