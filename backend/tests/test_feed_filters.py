@@ -1,5 +1,7 @@
 """Tests for work-mode and location feed filters."""
 
+from datetime import date
+
 import pytest
 
 from app.models.opportunity import Opportunity
@@ -107,3 +109,63 @@ def test_score_candidates_filters_and_prefers_the_students_city():
     ids = [c.opportunity.id for c in result]
     assert set(ids) == {"reston", "arlington", "unknown"}
     assert ids[0] == "arlington"
+
+
+def _typed(opp_id: str, opportunity_type: str, level: str | None = None) -> Opportunity:
+    return Opportunity(
+        id=opp_id, title="Role", organization="Acme", opportunity_type=opportunity_type,
+        description="Role", source_url="https://example.com", level=level,
+    )
+
+
+class TestTypeAndLevel:
+    @staticmethod
+    def _filter(role_types=(), above=False, class_year="2029"):
+        return FeedFilter.from_preferences(
+            CareerPreferences(preferred_role_types=list(role_types), include_above_level=above),
+            StudentProfile(class_year=class_year),
+            today=date(2026, 12, 14),
+        )
+
+    def test_no_role_types_allow_every_type(self):
+        f = self._filter()
+        assert all(f.allows(_typed(t, t)) for t in ["internship", "job", "research", "scholarship", "program"])
+
+    def test_role_types_limit_types(self):
+        f = self._filter(role_types=["internship", "funding"])
+        assert f.allows(_typed("a", "internship"))
+        assert f.allows(_typed("b", "co-op"))
+        assert f.allows(_typed("c", "grant"))
+        assert not f.allows(_typed("d", "job"))
+        assert not f.allows(_typed("e", "research"))
+
+    def test_unknown_listing_types_are_kept(self):
+        assert self._filter(role_types=["job"]).allows(_typed("a", "reu"))
+
+    def test_levels_follow_graduation_year_and_toggle(self):
+        junior = self._filter(class_year="2029")
+        senior = self._filter(class_year="2027")
+        above = self._filter(class_year="2029", above=True)
+        assert junior.allows(_typed("s", "internship", "student"))
+        assert not junior.allows(_typed("e", "job", "entry_level"))
+        assert senior.allows(_typed("e", "job", "entry_level"))
+        assert not senior.allows(_typed("x", "job", "experienced"))
+        assert above.allows(_typed("x", "job", "experienced"))
+
+    def test_unclassified_levels_and_unknown_graduation_year_hide_nothing_extra(self):
+        assert self._filter(class_year="2029").allows(_typed("n", "job", None))
+        assert self._filter(class_year="Junior").allows(_typed("e", "job", "entry_level"))
+
+    def test_without_a_profile_levels_are_not_filtered(self):
+        f = FeedFilter.from_preferences(CareerPreferences())
+        assert f.allows(_typed("x", "job", "experienced"))
+
+    def test_feed_hides_what_the_student_ruled_out(self):
+        opps = [_typed("intern", "internship", "student"), _typed("senior", "job", "experienced"),
+                _typed("grant", "grant", "student")]
+        candidates = score_candidates(
+            StudentProfile(class_year="2029"),
+            CareerPreferences(preferred_role_types=["internship"]),
+            all_opportunities=opps,
+        )
+        assert [c.opportunity.id for c in candidates] == ["intern"]

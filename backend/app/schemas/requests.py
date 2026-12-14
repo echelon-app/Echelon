@@ -9,6 +9,8 @@ class ProfileParseRequest(BaseModel):
 
 
 WorkMode = Literal["In-Person", "Hybrid", "Remote"]
+# Keys of career_taxonomy.ROLE_TYPE_CHOICES (checked by test_role_type_literal_matches_taxonomy).
+RoleType = Literal["internship", "job", "research", "funding", "program"]
 
 
 class ProfileCreateRequest(BaseModel):
@@ -25,6 +27,9 @@ class ProfileCreateRequest(BaseModel):
     # None (left out) keeps the stored value; a list (even empty) replaces it.
     work_mode_preferences: list[WorkMode] | None = None
     location_preferences: list[str] | None = None
+    # Keys of career_taxonomy.ROLE_TYPE_CHOICES; an empty list means every type.
+    role_type_preferences: list[RoleType] | None = None
+    include_above_level: bool | None = None
 
 
 class SwipeRequest(BaseModel):

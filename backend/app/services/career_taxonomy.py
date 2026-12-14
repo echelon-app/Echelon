@@ -103,3 +103,36 @@ def clean_tag(value: str | None, allowed: dict[str, str]) -> str | None:
     if normalized == "co_op":
         normalized = "co-op"
     return normalized if normalized in allowed else None
+
+
+# The role-type choices a student picks from, and the opportunity types each covers.
+ROLE_TYPE_CHOICES: dict[str, frozenset[str]] = {
+    "internship": frozenset({"internship", "co-op"}),
+    "job": frozenset({"job"}),
+    "research": frozenset({"research"}),
+    "funding": frozenset({"scholarship", "fellowship", "grant"}),
+    "program": frozenset({"program"}),
+}
+
+
+def allowed_types(role_choices: list[str]) -> frozenset[str] | None:
+    """Opportunity types a student's role-type choices allow, or ``None`` for all.
+
+    Unknown choices are ignored, so no picks (or only unknown ones) means every type.
+    """
+    types = [ROLE_TYPE_CHOICES[c] for c in role_choices if c in ROLE_TYPE_CHOICES]
+    return frozenset().union(*types) if types else None
+
+
+def allowed_levels(graduation_year: int | None, include_above_level: bool, current_year: int) -> frozenset[str]:
+    """Listing levels a student sees.
+
+    Student-level listings always; entry-level ones once the student graduates within about a year
+    (or when their graduation year is unknown); experienced ones only when they ask to see roles
+    above their level.
+    """
+    if include_above_level:
+        return frozenset(LEVELS)
+    if graduation_year is None or graduation_year <= current_year + 1:
+        return frozenset({"student", "entry_level"})
+    return frozenset({"student"})

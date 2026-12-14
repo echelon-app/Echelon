@@ -260,6 +260,8 @@ def test_create_profile_stores_education_and_preferences():
         "minor": "",
         "work_mode_preferences": ["Remote", "Hybrid", "Remote"],
         "location_preferences": [" Arlington, VA", "arlington, va", "", "Remote"],
+        "role_type_preferences": ["internship", "research", "internship"],
+        "include_above_level": True,
     }
 
     with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
@@ -281,12 +283,16 @@ def test_create_profile_stores_education_and_preferences():
     assert saved_prefs.work_modes == ["Remote", "Hybrid"]
     assert saved_prefs.preferred_locations == ["Arlington, VA", "Remote"]
     assert saved_prefs.career_tracks == existing.career_tracks
+    assert saved_prefs.preferred_role_types == ["internship", "research"]
+    assert saved_prefs.include_above_level is True
 
     data = response.json()
     assert data["university"] == "Virginia Tech"
     assert data["school"] == "vt"
     assert data["work_mode_preferences"] == ["Remote", "Hybrid"]
     assert data["location_preferences"] == ["Arlington, VA", "Remote"]
+    assert data["role_type_preferences"] == ["internship", "research"]
+    assert data["include_above_level"] is True
     assert "gpa" not in data
 
 
@@ -311,8 +317,35 @@ def test_create_profile_empty_lists_clear_preferences():
     assert saved_prefs.preferred_locations == []
 
 
+def test_create_profile_leaves_out_role_types_and_level_keeps_them():
+    from app.models.recommendation import CareerPreferences
+
+    existing = CareerPreferences(preferred_role_types=["funding"], include_above_level=True)
+    payload = {"major": "Biology", "graduation_year": 2028, "work_mode_preferences": ["Remote"]}
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.postgres_service.save_student_profile"), \
+                patch("app.services.postgres_service.get_career_preferences", return_value=existing), \
+                patch("app.services.postgres_service.save_career_preferences") as mock_save_prefs:
+            response = client.post(
+                "/api/profile", headers={"Authorization": "Bearer fake_token"}, json=payload
+            )
+    assert response.status_code == 200
+    saved_prefs = mock_save_prefs.call_args[0][1]
+    assert (saved_prefs.preferred_role_types, saved_prefs.include_above_level) == (["funding"], True)
+
+
+def test_role_type_literal_matches_taxonomy():
+    from typing import get_args
+
+    from app.schemas.requests import RoleType
+    from app.services.career_taxonomy import ROLE_TYPE_CHOICES
+
+    assert set(get_args(RoleType)) == set(ROLE_TYPE_CHOICES)
+
+
 @pytest.mark.parametrize("field,value", [
     ("work_mode_preferences", ["Onsite"]),
+    ("role_type_preferences", ["gig"]),
     ("school", "mit"),
 ])
 def test_create_profile_rejects_unknown_values(field, value):

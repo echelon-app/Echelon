@@ -67,3 +67,10 @@ class ProfileResponse(StudentProfile):
     location_preferences: list[str] = Field(
         default_factory=list, description='Places the student wants to work, e.g. "Arlington, VA" or "Remote"'
     )
+    role_type_preferences: list[str] = Field(
+        default_factory=list,
+        description='Any of "internship", "job", "research", "funding", "program"; empty means every type',
+    )
+    include_above_level: bool = Field(
+        default=False, description="Also show roles above the student's level (experienced, or entry-level early on)"
+    )

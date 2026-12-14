@@ -34,6 +34,8 @@ public struct ProfileSettingsView: View {
     // Work mode choices
     let allWorkModes = ["In-Person", "Hybrid", "Remote"]
     @State private var selectedWorkModes: Set<String> = []
+    @State private var selectedRoleTypes: Set<String> = []
+    @State private var includeAboveLevel: Bool = false
     
     // Document Picker for Resume
     @State private var showDocumentPicker: Bool = false
@@ -474,6 +476,8 @@ public struct ProfileSettingsView: View {
             Text("Work & Location Preferences")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(AppTheme.SwiftUIColors.textPrimary)
+
+            RoleTypeLevelPicker(roleTypes: $selectedRoleTypes, includeAboveLevel: $includeAboveLevel)
             
             compensationDropdownRow(title: "Target Compensation", selection: $compensation)
             
@@ -804,6 +808,8 @@ public struct ProfileSettingsView: View {
         experience = p.experience
         locationPreferences = p.locationPreferences
         selectedWorkModes = Set(p.workModePreferences)
+        selectedRoleTypes = Set(p.roleTypePreferences)
+        includeAboveLevel = p.includeAboveLevel
         resumeFileName = p.resume?.fileName ?? ""
         profilePictureUrl = p.profilePictureUrl
         
@@ -827,6 +833,8 @@ public struct ProfileSettingsView: View {
         updated.experience = experience
         updated.locationPreferences = locationPreferences
         updated.workModePreferences = Array(selectedWorkModes)
+        updated.roleTypePreferences = RoleTypeChoice.allCases.map(\.rawValue).filter(selectedRoleTypes.contains)
+        updated.includeAboveLevel = includeAboveLevel
         updated.profilePictureUrl = profilePictureUrl
         if !resumeFileName.isEmpty {
             updated.resume = Resume(fileName: resumeFileName)

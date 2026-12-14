@@ -44,10 +44,13 @@ student set) if a profile exists. Returns `404 Not Found` otherwise.
   "minor": "Mathematics",
   "school": "vt",
   "work_mode_preferences": ["Hybrid", "Remote"],
-  "location_preferences": ["Arlington, VA", "Remote"]
+  "location_preferences": ["Arlington, VA", "Remote"],
+  "role_type_preferences": ["internship", "research"],
+  "include_above_level": false
 }
 ```
-`work_mode_preferences` and `location_preferences` are `[]` when the student hasn't set any.
+`work_mode_preferences`, `location_preferences` and `role_type_preferences` are `[]` when the student hasn't
+set any; `include_above_level` is `false` by default.
 
 ## POST /api/profile/parse
 
@@ -108,15 +111,20 @@ Accepts JSON (`ProfileCreateRequest`):
   "minor": "Mathematics",
   "school": "vt",
   "work_mode_preferences": ["Hybrid", "Remote"],
-  "location_preferences": ["Arlington, VA", "Remote"]
+  "location_preferences": ["Arlington, VA", "Remote"],
+  "role_type_preferences": ["internship", "research"],
+  "include_above_level": false
 }
 ```
 `major` and `graduation_year` are required; the rest are optional. `graduation_year` is stored as the
 string `class_year` (e.g. `"2028"`). Empty `university`/`minor` strings are stored as `null`.
 `school` may only be `"vt"` (the default). `work_mode_preferences` items must be `"In-Person"`, `"Hybrid"` or
 `"Remote"` (otherwise `422`). Locations are trimmed and de-duplicated (any case), at most 20.
-Leaving out `work_mode_preferences` or `location_preferences` keeps the stored value; a list, even `[]`,
-replaces it. Other fields the app sends (`name`, `degree`, `gpa`, `compensation_preference`) are ignored.
+`role_type_preferences` items must be `"internship"` (internships and co-ops), `"job"`, `"research"`, `"funding"`
+(scholarships, fellowships, grants) or `"program"` (otherwise `422`); `[]` means every type.
+`include_above_level: true` also shows experienced roles, and entry-level ones before the student's final year
+(by default those show once the graduation year is at most next year).
+Leaving out any of the four preference fields keeps the stored value; a value, even `[]`, replaces it. Other fields the app sends (`name`, `degree`, `gpa`, `compensation_preference`) are ignored.
 
 Response: the saved `ProfileResponse` (same shape as `GET /api/profile/me`).
 

@@ -139,7 +139,8 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
 3. `candidate_retrieval.score_candidates(limit=30, similarities=..., exclude_ids=swiped)`: every active opportunity
    (`get_active_opportunities` has no cap by default; swiped ones are left out in SQL), minus ones the student already swiped, expired deadlines, `INELIGIBLE` ones and those the student's work modes and
    locations rule out (`feed_filters.FeedFilter`: same US state, remote vs on-site read from the location text,
-   unreadable locations kept), scored on career-track affinity, skill overlap, interest overlap and a picked city. With similarities, ranks by
+   unreadable locations kept), those outside the student's role types, and those above their level (experienced, or
+   entry-level before the graduation year is at most next year, unless `include_above_level`; unknown types/levels kept), scored on career-track affinity, skill overlap, interest overlap and a picked city. With similarities, ranks by
    `match_value` = similarity + heuristic nudge (0.01/point, capped at 0.05); unembedded listings go last. Ties: newest
    `first_seen_at` first. Returns `ScoredCandidate`s that keep the matched tracks, skills, interests and similarity.
 4. By default (`GEMINI_RERANK_ENABLED` unset/false) there are no generation calls: `explain_candidate` turns each
@@ -248,7 +249,7 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 - The sample cards and demo login are gone. The feed shows an empty ("all caught up") or error state instead;
   never add sample or placeholder opportunities back.
 - Listings are tagged with all-majors career tracks, a type and a level (1.31). Students still get career tracks only
-  from the agent chat, so feed ranking relies on embeddings; type and level filters in the feed are still to do.
+  from the agent chat, so feed ranking relies on embeddings. A paid-only filter waits for listings with pay data.
 - Gemini rerank is off by default (`GEMINI_RERANK_ENABLED`). Keep feeds working with zero Gemini calls.
 - Applications: `POST /api/opportunities/{id}/apply` stores one row per student and listing in `applications`
   (migration `0004`, status `applied`; `interviewing`/`offer`/`rejected` are allowed but nothing sets them yet).
@@ -274,6 +275,8 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 - `POST /api/profile` stores `university`, `minor` and `school` (`'vt'`) on `student_profiles`, and the student's
   work modes and locations on `career_preferences` (`work_modes`, `preferred_locations`, migration
   `0003_profile_preferences.sql`); `GET /api/profile/me` returns them as `ProfileResponse`. The agent chat can add
-  locations but never removes any or changes work modes. They filter the feed (see Recommendation pipeline, step 3).
+  locations but never removes any or changes work modes, role types or the level toggle. They filter the feed (see
+  Recommendation pipeline, step 3). Role types (`preferred_role_types`, keys of `career_taxonomy.ROLE_TYPE_CHOICES`)
+  and `include_above_level` (migration `0006`) are set in onboarding step 3 and Profile Settings (`RoleTypeLevelPicker`).
 - Planned, not built: resume PDFs stored in Firebase Storage (per-UID path, backend-only access, pointer in Postgres;
   needs the Blaze plan).

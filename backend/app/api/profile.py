@@ -141,6 +141,8 @@ async def create_profile(
             profile,
             work_modes=request.work_mode_preferences,
             locations=request.location_preferences,
+            role_types=request.role_type_preferences,
+            include_above_level=request.include_above_level,
         )
         logger.info("Saved profile for Firebase UID: %s", uid)
         return saved
