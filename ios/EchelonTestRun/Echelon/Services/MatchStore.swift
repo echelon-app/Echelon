@@ -22,6 +22,8 @@ public final class MatchStore: ObservableObject {
     private let legacyRefreshTimestampsKey = "echelon_refresh_timestamps"
     private let chatHistoriesKey = "echelon_chat_histories"
     private let chatOpportunitiesKey = "echelon_chat_opportunities"
+    /// Firebase UID of the account the data on this device belongs to.
+    private let ownerUIDKey = "echelon_data_owner_uid"
     
     private init() {
         let currentEmail = AuthService.shared.userEmail
@@ -220,6 +222,18 @@ public final class MatchStore: ObservableObject {
                 }
             }
         }
+    }
+    
+    /// Makes the data on this device belong to `uid`. If it belonged to another account, it's
+    /// cleared and onboarding is checked again, which restores this account's profile from the
+    /// backend. Data from before the owner was recorded is kept and assigned to `uid`.
+    public func claimLocalData(for uid: String) {
+        let owner = UserDefaults.standard.string(forKey: ownerUIDKey)
+        if let owner, owner != uid {
+            resetForNewUser()
+            AppState.shared.hasCompletedOnboarding = false
+        }
+        UserDefaults.standard.set(uid, forKey: ownerUIDKey)
     }
     
     public func clearAllData() {

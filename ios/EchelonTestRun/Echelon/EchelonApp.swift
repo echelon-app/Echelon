@@ -47,7 +47,9 @@ struct EchelonApp: App {
             Group {
                 if authService.isAuthenticated {
                     if !appState.hasCompletedOnboarding {
-                        OnboardingView()
+                        // Keyed by user so switching accounts checks again.
+                        OnboardingGateView()
+                            .id(authService.userUID)
                     } else {
                         MainTabView()
                     }
