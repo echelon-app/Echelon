@@ -512,6 +512,97 @@ public struct StudentProfile: Codable, Identifiable, Equatable {
     }
 }
 
+// MARK: - Backend Profile
+
+/// What `GET /api/profile/me` returns. Only the fields the backend stores; the rest of
+/// `StudentProfile` (name, contact details, GPA, degree, pay target, resume file) lives on the device.
+public struct BackendProfile: Decodable, Equatable {
+    public var major: String?
+    public var classYear: String?
+    public var bio: String?
+    public var skills: [String]
+    public var interests: [String]
+    public var coursework: [String]
+    public var experience: [String]
+    public var university: String?
+    public var minor: String?
+    public var workModePreferences: [String]
+    public var locationPreferences: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case major, bio, skills, interests, coursework, experience, university, minor
+        case classYear = "class_year"
+        case workModePreferences = "work_mode_preferences"
+        case locationPreferences = "location_preferences"
+    }
+
+    public init(
+        major: String? = nil, classYear: String? = nil, bio: String? = nil,
+        skills: [String] = [], interests: [String] = [], coursework: [String] = [], experience: [String] = [],
+        university: String? = nil, minor: String? = nil,
+        workModePreferences: [String] = [], locationPreferences: [String] = []
+    ) {
+        self.major = major
+        self.classYear = classYear
+        self.bio = bio
+        self.skills = skills
+        self.interests = interests
+        self.coursework = coursework
+        self.experience = experience
+        self.university = university
+        self.minor = minor
+        self.workModePreferences = workModePreferences
+        self.locationPreferences = locationPreferences
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        major = try c.decodeIfPresent(String.self, forKey: .major)
+        classYear = try c.decodeIfPresent(String.self, forKey: .classYear)
+        bio = try c.decodeIfPresent(String.self, forKey: .bio)
+        skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
+        interests = try c.decodeIfPresent([String].self, forKey: .interests) ?? []
+        coursework = try c.decodeIfPresent([String].self, forKey: .coursework) ?? []
+        experience = try c.decodeIfPresent([String].self, forKey: .experience) ?? []
+        university = try c.decodeIfPresent(String.self, forKey: .university)
+        minor = try c.decodeIfPresent(String.self, forKey: .minor)
+        workModePreferences = try c.decodeIfPresent([String].self, forKey: .workModePreferences) ?? []
+        locationPreferences = try c.decodeIfPresent([String].self, forKey: .locationPreferences) ?? []
+    }
+
+    /// The backend stores the graduation year as `class_year` ("2028"); older profiles may hold a word.
+    public var graduationYear: Int? { classYear.flatMap { Int($0) } }
+}
+
+extension StudentProfile {
+    /// This profile with the backend's values for the fields the backend stores (it standardizes
+    /// spellings). Everything else stays as it is on the device. Missing backend values (profiles
+    /// saved before the backend kept work modes, locations, university and minor) don't erase
+    /// what the device has.
+    public func merging(_ backend: BackendProfile) -> StudentProfile {
+        var merged = self
+        if let major = backend.major, !major.isEmpty { merged.major = major }
+        if let year = backend.graduationYear { merged.graduationYear = year }
+        if let bio = backend.bio { merged.bio = bio }
+        merged.skills = backend.skills
+        merged.interests = backend.interests
+        merged.coursework = backend.coursework
+        merged.experience = backend.experience
+        if let university = backend.university { merged.university = university }
+        if let minor = backend.minor { merged.minor = minor }
+        if !backend.workModePreferences.isEmpty { merged.workModePreferences = backend.workModePreferences }
+        if !backend.locationPreferences.isEmpty { merged.locationPreferences = backend.locationPreferences }
+        return merged
+    }
+
+    /// True when the device has work modes or locations the backend doesn't, so the profile
+    /// should be saved again for the feed filters to use them.
+    public func hasPreferencesMissing(from backend: BackendProfile) -> Bool {
+        (backend.workModePreferences.isEmpty && !workModePreferences.isEmpty)
+            || (backend.locationPreferences.isEmpty && !locationPreferences.isEmpty)
+    }
+}
+
 // MARK: - Opportunity Card Model
 
 public struct OpportunityCard: Codable, Identifiable, Equatable, Hashable {

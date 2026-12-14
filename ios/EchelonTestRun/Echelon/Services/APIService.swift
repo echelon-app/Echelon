@@ -393,8 +393,9 @@ public final class APIService {
         return object["detail"] as? String
     }
     
-    // MARK: - Fetch Current Profile from Backend / Databricks
-    public func fetchCurrentProfile() async throws -> StudentProfile {
+    // MARK: - Fetch Current Profile from Backend
+    /// The fields the backend stores; merge them into the device's profile with `StudentProfile.merging`.
+    public func fetchCurrentProfile() async throws -> BackendProfile {
         guard let url = URL(string: "\(baseURL)/api/profile/me") else {
             throw APIError.invalidURL
         }
@@ -404,7 +405,7 @@ public final class APIService {
         
         let (data, response) = try await session.data(for: request)
         try validateResponse(response)
-        return try JSONDecoder().decode(StudentProfile.self, from: data)
+        return try JSONDecoder().decode(BackendProfile.self, from: data)
     }
     
     // MARK: - Student Profile Updates & Account Deletion
