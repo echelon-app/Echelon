@@ -69,8 +69,8 @@ TEST_DATABASE_URL=postgresql://postgres:test@localhost:5433/postgres uv run pyte
 uv run python scripts/run_ingestion.py --source all --max-items 25   # scrape -> filter -> Gemini classify -> upsert (live providers)
 # --source defaults to vt, which yields only ~1 listing; `all` adds SimplifyJobs. Saves every 10 items.
 # Each saved batch is also embedded (gemini-embedding-001) when its listing text is new or changed.
-# Listings already stored with career tracks are not re-classified, so raising --max-items only spends
-# Gemini calls on new ones. Classification retries 429/503 (waiting Google's suggested delay); on a daily
+# Listings already stored with career tracks and a level are not re-classified, so raising --max-items only
+# spends Gemini calls on new ones. Classification retries 429/503 (waiting Google's suggested delay); on a daily
 # quota error it saves the rest unclassified and says to re-run after midnight Pacific.
 # On Openship, run it from the api service's Terminal with nohup so a dropped session doesn't kill it:
 #   nohup .venv/bin/python scripts/run_ingestion.py --source all --max-items 25 > /tmp/ingest.log 2>&1 &
@@ -104,7 +104,9 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
     `ingestion_service.py`, `candidate_retrieval.py`, `profile_service.py` (resume parse for review, profile save),
     `account_service.py` (`DELETE /api/profile`: `postgres_service.delete_student_data`, then the Firebase user via
     `FirebaseService.delete_user`). A new per-student table must be added to `_STUDENT_DATA_TABLES` in `postgres_service`.
-    `eligibility_engine.py`, `feed_filters.py`, `matching.py`, `profile_normalizer.py` and `vocab_service.py` are pure logic.
+    `career_taxonomy.py`, `eligibility_engine.py`, `feed_filters.py`, `matching.py`, `profile_normalizer.py` and `vocab_service.py` are pure logic.
+  - `career_taxonomy` holds the all-majors career tracks, opportunity types and levels that
+    `gemini_service.classify_opportunity` assigns at ingestion. Track IDs are stored on listings and preferences: add, never rename.
   - `vocab_service` powers `GET /api/vocab/{skills|majors|minors}` (onboarding suggestions) from bundled data:
     O*NET names with occupation counts, and `app/data/vt_majors.txt` / `vt_minors.txt` (rebuild with
     `scripts/build_vt_programs.py`). Acronyms are only taken from O*NET entries used by ≥5 occupations, so
@@ -156,6 +158,7 @@ Opportunity upserts keep `first_seen_at` and `created_at`; swipes and saves refe
 `opportunities` and `student_profiles` also hold `embedding` (`REAL[]`, unit length), `embedding_model`,
 `embedding_hash` (sha256 of the embedded text) and `embedded_at` (migration `0002_embeddings.sql`).
 `student_profiles` also has `university`, `minor`, `school`; `career_preferences` has `work_modes` (`0003`).
+`opportunities.level` (`0005`) is `student`, `entry_level` or `experienced`, NULL until classified.
 On startup (`main.py` lifespan) `run_migrations()` waits up to 30s for the database, then applies pending files
 under an advisory lock. Without `DATABASE_URL` the app still starts, and persistence calls raise `PostgresServiceError`.
 `GET /test/postgres` reports whether the API can reach the database.
@@ -239,7 +242,8 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
   billing before real resumes are used.
 - The sample cards and demo login are gone. The feed shows an empty ("all caught up") or error state instead;
   never add sample or placeholder opportunities back.
-- Career tracks move from 14 tech-only tracks (`gemini_service.classify_opportunity`) to an all-majors taxonomy.
+- Listings are tagged with all-majors career tracks, a type and a level (1.31). Students still get career tracks only
+  from the agent chat, so feed ranking relies on embeddings; type and level filters in the feed are still to do.
 - Gemini rerank is off by default (`GEMINI_RERANK_ENABLED`). Keep feeds working with zero Gemini calls.
 - Applications: `POST /api/opportunities/{id}/apply` stores one row per student and listing in `applications`
   (migration `0004`, status `applied`; `interviewing`/`offer`/`rejected` are allowed but nothing sets them yet).

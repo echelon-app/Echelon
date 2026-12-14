@@ -205,6 +205,7 @@ Response: `RecommendationsResponse`
         "career_tracks": [
           {"track": "software_engineering", "weight": 1.0}
         ],
+        "level": "student",
         "location": "Blacksburg, VA",
         "remote_status": "in_person",
         "time_commitment": "10 hrs/week",
@@ -422,6 +423,7 @@ returned by API endpoints. They are defined in `backend/app/models/`.
   "degree_levels":       ["BS"],
   "work_authorization_requirements": [],
   "career_tracks":    [{"track": "ai_ml", "weight": 1.0}],
+  "level":            "student",
 
   "location":         "Blacksburg, VA",
   "remote_status":    "in_person",
@@ -439,7 +441,7 @@ returned by API endpoints. They are defined in `backend/app/models/`.
 | `id`               | string                    | **Yes**  | Unique canonical identifier                     |
 | `title`            | string                    | **Yes**  | Opportunity title                               |
 | `organization`     | string                    | **Yes**  | Organization or sponsoring body                |
-| `opportunity_type` | string                    | **Yes**  | e.g. research, internship, job, fellowship    |
+| `opportunity_type` | string                    | **Yes**  | internship, co-op, job, research, fellowship, scholarship, grant or program (set by classification; unclassified listings keep the source's value) |
 | `description`      | string                    | **Yes**  | Opportunity description                         |
 | `source_url`       | string                    | **Yes**  | Canonical link to opportunity listing          |
 | `source_name`      | string or null            | No       | Origin source name                             |
@@ -456,7 +458,8 @@ returned by API endpoints. They are defined in `backend/app/models/`.
 | `eligibility_notes`| list[string]              | No       | Explanatory eligibility criteria               |
 | `degree_levels`    | list[string]              | No       | Target degrees (BS, MS, PhD)                   |
 | `work_authorization_requirements` | list[string] | No    | Visa / work authorization                      |
-| `career_tracks`    | list[CareerTrackAffinity] | No       | AI-classified track weights                    |
+| `career_tracks`    | list[CareerTrackAffinity] | No       | AI-classified track weights; IDs from `backend/app/services/career_taxonomy.py` |
+| `level`            | string or null            | No       | student, entry_level or experienced; null until classified |
 | `location`         | string or null            | No       | Campus or geographic location                  |
 | `remote_status`    | string or null            | No       | `remote`, `hybrid`, or `in_person`             |
 | `time_commitment`  | string or null            | No       | Hours per week                                 |

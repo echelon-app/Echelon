@@ -262,6 +262,13 @@ class TestOpportunities:
         assert found["a"].career_tracks == [CareerTrackAffinity(track="research", weight=0.8)]
         assert postgres_service.get_opportunities_by_ids([]) == {}
 
+    def test_level_round_trips_and_rejects_unknown_values(self, db):
+        postgres_service.save_opportunities([_opportunity("a", level="entry_level"), _opportunity("b")])
+        assert postgres_service.get_opportunity("a").level == "entry_level"
+        assert postgres_service.get_opportunity("b").level is None
+        with pytest.raises(Exception):
+            postgres_service.save_opportunities([_opportunity("c", level="senior")])
+
     def test_empty_batch_is_a_no_op(self, db):
         postgres_service.save_opportunities([])
         assert postgres_service.list_opportunities() == []

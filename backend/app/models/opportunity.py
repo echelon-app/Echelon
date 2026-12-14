@@ -51,6 +51,8 @@ class Opportunity(BaseModel):
 
     # --- Recommendations / Classifications ---
     career_tracks: list[CareerTrackAffinity] = Field(default_factory=list)
+    # Who the listing is for: student, entry_level or experienced (see services/career_taxonomy.py).
+    level: str | None = None
 
     # --- Optional Job metadata ---
     location: str | None = None
