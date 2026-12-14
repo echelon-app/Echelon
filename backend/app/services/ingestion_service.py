@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from app.ingestion.base import BaseSourceAdapter
 from app.ingestion.filters import IngestionPipeline
+from app.ingestion.job_boards import JobBoardsAdapter
 from app.ingestion.simplify_jobs import SimplifyJobsAdapter
 from app.ingestion.virginia_tech import VirginiaTechAdapter
 from app.models.opportunity import Opportunity
@@ -34,6 +35,7 @@ def get_adapters_for_source(source: str) -> list[tuple[str, BaseSourceAdapter]]:
     adapters = {
         "simplify": SimplifyJobsAdapter,
         "vt": VirginiaTechAdapter,
+        "boards": JobBoardsAdapter,
     }
     if source == "all":
         return [(name, adapter()) for name, adapter in adapters.items()]

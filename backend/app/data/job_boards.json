@@ -1,0 +1,23 @@
+[
+  {"ats": "greenhouse", "board": "affirm", "name": "Affirm"},
+  {"ats": "greenhouse", "board": "airbnb", "name": "Airbnb"},
+  {"ats": "greenhouse", "board": "appian", "name": "Appian"},
+  {"ats": "greenhouse", "board": "cloudflare", "name": "Cloudflare"},
+  {"ats": "greenhouse", "board": "coinbase", "name": "Coinbase"},
+  {"ats": "greenhouse", "board": "datadog", "name": "Datadog"},
+  {"ats": "greenhouse", "board": "duolingo", "name": "Duolingo"},
+  {"ats": "greenhouse", "board": "figma", "name": "Figma"},
+  {"ats": "greenhouse", "board": "imc", "name": "IMC Trading"},
+  {"ats": "greenhouse", "board": "jumptrading", "name": "Jump Trading"},
+  {"ats": "greenhouse", "board": "lyft", "name": "Lyft"},
+  {"ats": "greenhouse", "board": "oscar", "name": "Oscar Health"},
+  {"ats": "greenhouse", "board": "pinterest", "name": "Pinterest"},
+  {"ats": "greenhouse", "board": "point72", "name": "Point72"},
+  {"ats": "greenhouse", "board": "robinhood", "name": "Robinhood"},
+  {"ats": "greenhouse", "board": "samsara", "name": "Samsara"},
+  {"ats": "greenhouse", "board": "stripe", "name": "Stripe"},
+  {"ats": "greenhouse", "board": "twitch", "name": "Twitch"},
+  {"ats": "lever", "board": "palantir", "name": "Palantir"},
+  {"ats": "ashby", "board": "notion", "name": "Notion"},
+  {"ats": "ashby", "board": "ramp", "name": "Ramp"}
+]

@@ -67,7 +67,9 @@ uv run pytest tests/test_swipes.py::test_name -v          # one test
 docker run --rm -d --name echelon-test-db -e POSTGRES_PASSWORD=test -p 5433:5432 postgres:16-alpine
 TEST_DATABASE_URL=postgresql://postgres:test@localhost:5433/postgres uv run pytest tests/test_postgres_service.py
 uv run python scripts/run_ingestion.py --source all --max-items 25   # scrape -> filter -> Gemini classify -> upsert (live providers)
-# --source defaults to vt, which yields only ~1 listing; `all` adds SimplifyJobs. Saves every 10 items.
+# --source defaults to vt, which yields only ~1 listing; `simplify` is SimplifyJobs (tech internships);
+# `boards` is the employer job boards (~200 early-career US postings); `all` runs every source in that order,
+# and --max-items keeps the first N, so run `--source boards --max-items 250` on its own. Saves every 10 items.
 # Each saved batch is also embedded (gemini-embedding-001) when its listing text is new or changed.
 # Listings already stored with career tracks and a level are not re-classified, so raising --max-items only
 # spends Gemini calls on new ones. Classification retries 429/503 (waiting Google's suggested delay); on a daily
@@ -117,7 +119,8 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
   - Firebase auth must not contain recommendation logic.
 - `models/`: Pydantic domain models (`StudentProfile`, `Opportunity`, `CareerPreferences`, `Swipe`, recommendation types). `schemas/`: request/response wrappers.
 - `ingestion/`: source adapters (`BaseSourceAdapter.fetch_opportunities()`) and quality filters (`filters.py`: duplicates, apply links, title and
-  organization; listings from every field pass). `ingestion_service.run_ingestion_pipeline` runs `simplify_jobs.py` and `virginia_tech.py`; `web_scraper.py` is only
+  organization; listings from every field pass). `ingestion_service.run_ingestion_pipeline` runs `simplify_jobs.py`, `virginia_tech.py` and
+  `job_boards.py` (Greenhouse, Lever and Ashby boards listed in `app/data/job_boards.json`; keeps early-career US postings); `web_scraper.py` is only
   used by `scripts/simulate_pipeline.py` and tests.
 - `core/config.py` is the single `Settings` source; `app/config.py` re-exports it. Settings load the **repo-root** `.env`.
 - Unused stubs: top-level `/ingestion`, `/src`, and `backend/src`.

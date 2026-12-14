@@ -4,7 +4,7 @@ Pulls live opportunities from the configured source adapter, filters them for qu
 and upserts them into Postgres.
 
 Usage:
-    uv run python scripts/run_ingestion.py [--source vt|simplify|all] [--max-items 25]
+    uv run python scripts/run_ingestion.py [--source vt|simplify|boards|all] [--max-items 25]
 """
 
 import argparse
@@ -39,9 +39,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--source",
-        choices=["vt", "simplify", "all"],
+        choices=["vt", "simplify", "boards", "all"],
         default="vt",
-        help="Source adapter to run (default: vt). Use 'all' or 'simplify' for broad scraping.",
+        help="Source adapter to run (default: vt). boards = employer job boards (app/data/job_boards.json); all = every source.",
     )
     parser.add_argument(
         "--max-items",
