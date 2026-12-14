@@ -11,11 +11,20 @@ import numpy as np
 from app.models.opportunity import Opportunity
 from app.models.student import StudentProfile
 
-# Cosine similarity of unit vectors from gemini-embedding-001 lands roughly in 0.50-0.70 for
-# student/listing pairs (offline check, 2026-12-06: median ~0.55, best tech matches 0.64-0.68,
-# best matches for majors with no fitting listings ~0.60-0.63). Map that band onto 0-100.
-SIMILARITY_FLOOR = 0.50
-SIMILARITY_CEILING = 0.70
+# Cosine similarity of unit vectors from gemini-embedding-001 for student/listing pairs (offline check,
+# 2026-12-14, six sample majors against 100 job-board listings): medians 0.52-0.57; real fits 0.62-0.69
+# (Accounting Intern 0.686 for an accounting student, Capital Markets Intern 0.645 for finance, Software
+# Engineer Intern 0.624 for CS); best listing for a major with no fitting listings under 0.60.
+# The "% match" badge maps the ranking value (similarity plus a heuristic nudge of at most 0.05) through
+# these anchors, linearly between them. It tops out at 97: an embedding can't promise a perfect fit.
+SCORE_ANCHORS: tuple[tuple[float, int], ...] = (
+    (0.50, 0),
+    (0.55, 25),
+    (0.60, 50),
+    (0.65, 75),
+    (0.70, 90),
+    (0.75, 97),
+)
 # At or above this, a listing is a genuine semantic match worth saying so on the card.
 STRONG_SIMILARITY = 0.62
 
@@ -68,9 +77,19 @@ def text_hash(text: str) -> str:
 
 
 def similarity_to_score(similarity: float) -> int:
-    """Map cosine similarity onto the 0-100 "% match" badge (monotonic, clamped)."""
-    fraction = (similarity - SIMILARITY_FLOOR) / (SIMILARITY_CEILING - SIMILARITY_FLOOR)
-    return int(round(100 * min(max(fraction, 0.0), 1.0)))
+    """Map a similarity (or ranking value) onto the "% match" badge via ``SCORE_ANCHORS``.
+
+    Monotonic, so the badge order follows the ranking; 0 below the first anchor, 97 above the last.
+    """
+    (low_x, low_y) = SCORE_ANCHORS[0]
+    if similarity <= low_x:
+        return low_y
+    for high_x, high_y in SCORE_ANCHORS[1:]:
+        if similarity <= high_x:
+            fraction = (similarity - low_x) / (high_x - low_x)
+            return int(round(low_y + fraction * (high_y - low_y)))
+        low_x, low_y = high_x, high_y
+    return low_y
 
 
 def normalize(vectors: np.ndarray) -> np.ndarray:

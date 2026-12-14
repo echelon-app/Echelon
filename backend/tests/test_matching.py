@@ -55,10 +55,22 @@ class TestEmbeddedText:
 
 
 class TestSimilarityScore:
-    def test_maps_band_to_0_100_and_clamps(self):
+    def test_follows_the_anchors_and_clamps(self):
         assert matching.similarity_to_score(0.30) == 0
+        assert matching.similarity_to_score(0.55) == 25
         assert matching.similarity_to_score(0.60) == 50
-        assert matching.similarity_to_score(0.95) == 100
+        assert matching.similarity_to_score(0.625) == 62
+        assert matching.similarity_to_score(0.70) == 90
+        assert matching.similarity_to_score(0.75) == 97
+        assert matching.similarity_to_score(0.95) == 97
+
+    def test_never_shows_a_perfect_match(self):
+        """Top matches plus the heuristic nudge (at most +0.05) used to reach 100."""
+        assert max(matching.similarity_to_score(x) for x in np.linspace(0.4, 1.0, 61)) == 97
+
+    def test_measured_fits_read_as_strong_and_misfits_as_weak(self):
+        assert matching.similarity_to_score(0.686) >= 85  # Accounting Intern for an accounting student
+        assert matching.similarity_to_score(0.569) < 40   # best listing for a biology student, not a fit
 
     def test_is_monotonic(self):
         values = [matching.similarity_to_score(x) for x in np.linspace(0.4, 0.8, 41)]
@@ -253,7 +265,27 @@ class TestFeedWithVectors:
         rerank.assert_not_called()
         close, far = resp.opportunities
         assert (close.opportunity.id, far.opportunity.id) == ("close", "far")
-        # Both are ELIGIBLE (+1 heuristic point = +0.01): 0.67 -> 85, 0.53 -> 15.
-        assert close.score == 85 and far.score == 15
+        # Both are ELIGIBLE (+1 heuristic point = +0.01): 0.67 -> 81, 0.53 -> 15.
+        assert close.score == 81 and far.score == 15
         assert close.match_reason == "Closely related to your background and interests."
         assert far.match_reason == "Open internship at Acme."
+
+
+class TestCloselyRelatedReason:
+    def _explain(self, opp):
+        from app.services.candidate_retrieval import ScoredCandidate
+
+        return recommendation_service.explain_candidate(
+            ScoredCandidate(opportunity=opp, score=0.0, eligibility_status="ELIGIBLE", similarity=0.66)
+        )
+
+    def test_names_the_listings_main_career_track(self):
+        opp = _opp("acct").model_copy(update={"career_tracks": [
+            CareerTrackAffinity(track="finance_banking", weight=0.3),
+            CareerTrackAffinity(track="accounting_audit", weight=0.7),
+        ]})
+        assert self._explain(opp).match_reason == "Closely related to your background: accounting, audit and tax."
+
+    def test_unknown_track_is_humanized(self):
+        opp = _opp("old").model_copy(update={"career_tracks": [CareerTrackAffinity(track="space_law", weight=1.0)]})
+        assert self._explain(opp).match_reason == "Closely related to your background: space law."

@@ -4,13 +4,14 @@ import logging
 import math
 
 from app.core.config import settings
+from app.models.opportunity import Opportunity
 from app.models.recommendation import (
     CareerPreferences,
     RecommendationResponseItem,
     RecommendationsResponse,
 )
 from app.models.student import StudentProfile
-from app.services import candidate_retrieval, gemini_service, matching, postgres_service
+from app.services import candidate_retrieval, career_taxonomy, gemini_service, matching, postgres_service
 from app.services.candidate_retrieval import ScoredCandidate
 from app.services.eligibility_engine import evaluate_eligibility
 
@@ -78,11 +79,13 @@ def get_recommendations(uid: str, limit: int = 10) -> RecommendationsResponse:
 # Maps the unbounded heuristic score onto 0-100 for the "N% match" badge. Monotonic, so the
 # displayed order matches the ranking: score 1 -> 22, 3 -> 53, 5 -> 71, 8 -> 86.
 _SCORE_SCALE = 4.0
+_MAX_DISPLAY_SCORE = 97
 _MAX_LISTED = 3
 
 
 def display_score(raw_score: float) -> int:
-    return round(100 * (1 - math.exp(-max(raw_score, 0.0) / _SCORE_SCALE)))
+    # Capped like the vector badge (matching.SCORE_ANCHORS): no score claims a perfect fit.
+    return min(round(100 * (1 - math.exp(-max(raw_score, 0.0) / _SCORE_SCALE))), _MAX_DISPLAY_SCORE)
 
 
 def _swiped_ids(uid: str) -> set[str]:
@@ -126,6 +129,15 @@ def _listed(values: list[str]) -> str:
     return ", ".join(values[:_MAX_LISTED])
 
 
+def _closely_related_reason(opp: Opportunity) -> str:
+    """A strong semantic match with no explicit overlap: name the listing's main career track."""
+    if not opp.career_tracks:
+        return "Closely related to your background and interests."
+    track = max(opp.career_tracks, key=lambda ct: ct.weight).track
+    field = career_taxonomy.CAREER_TRACKS.get(track) or _humanize_track(track)
+    return f"Closely related to your background: {field}."
+
+
 def explain_candidate(candidate: ScoredCandidate) -> RecommendationResponseItem:
     """Build a feed item from real profile matches only; never invents reasons."""
     opp = candidate.opportunity
@@ -147,7 +159,7 @@ def explain_candidate(candidate: ScoredCandidate) -> RecommendationResponseItem:
         and candidate.similarity >= matching.STRONG_SIMILARITY
     )
     if not reasons and similar:
-        reasons.append("Closely related to your background and interests.")
+        reasons.append(_closely_related_reason(opp))
     if not reasons:
         reasons.append(f"Open {opp.opportunity_type} at {opp.organization}.")
 

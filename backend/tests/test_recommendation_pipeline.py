@@ -307,7 +307,7 @@ class TestDeterministicFeed:
 
         scores = [display_score(x) for x in (0, 1, 3, 5, 8, 50)]
         assert scores == sorted(scores)
-        assert scores[0] == 0 and scores[-1] <= 100
+        assert scores[0] == 0 and scores[-1] == 97  # capped: never a perfect match
 
 
 class TestSwipedExclusion:
