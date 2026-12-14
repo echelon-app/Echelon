@@ -102,7 +102,7 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
   - Provider services `gemini_service.py`, `postgres_service.py`, `firebase.py` (and legacy `databricks_service.py`) must not import or instantiate each other.
   - Orchestrators combine providers: `recommendation_service.py`, `echelon_agent_service.py`,
     `ingestion_service.py`, `candidate_retrieval.py`, `profile_service.py` (resume parse for review, profile save).
-    `eligibility_engine.py`, `matching.py`, `profile_normalizer.py` and `vocab_service.py` are pure logic.
+    `eligibility_engine.py`, `feed_filters.py`, `matching.py`, `profile_normalizer.py` and `vocab_service.py` are pure logic.
   - `vocab_service` powers `GET /api/vocab/{skills|majors|minors}` (onboarding suggestions) from bundled data:
     O*NET names with occupation counts, and `app/data/vt_majors.txt` / `vt_minors.txt` (rebuild with
     `scripts/build_vt_programs.py`). Acronyms are only taken from O*NET entries used by ≥5 occupations, so
@@ -128,7 +128,9 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
    in an in-memory matrix that reloads only when `get_opportunity_embeddings_version` changes. Any failure, an
    empty profile, or no embedded listings falls back to heuristic-only ranking.
 3. `candidate_retrieval.score_candidates(limit=30, similarities=..., exclude_ids=swiped)`: active opportunities, minus
-   ones the student already swiped, expired deadlines and `INELIGIBLE` ones, scored on career-track affinity, skill overlap and interest overlap. With similarities, ranks by
+   ones the student already swiped, expired deadlines, `INELIGIBLE` ones and those the student's work modes and
+   locations rule out (`feed_filters.FeedFilter`: same US state, remote vs on-site read from the location text,
+   unreadable locations kept), scored on career-track affinity, skill overlap, interest overlap and a picked city. With similarities, ranks by
    `match_value` = similarity + heuristic nudge (0.01/point, capped at 0.05); unembedded listings go last. Ties: newest
    `first_seen_at` first. Returns `ScoredCandidate`s that keep the matched tracks, skills, interests and similarity.
 4. By default (`GEMINI_RERANK_ENABLED` unset/false) there are no generation calls: `explain_candidate` turns each
@@ -237,6 +239,6 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
 - `POST /api/profile` stores `university`, `minor` and `school` (`'vt'`) on `student_profiles`, and the student's
   work modes and locations on `career_preferences` (`work_modes`, `preferred_locations`, migration
   `0003_profile_preferences.sql`); `GET /api/profile/me` returns them as `ProfileResponse`. The agent chat can add
-  locations but never removes any or changes work modes. They are not yet used as feed filters (§4.3, next).
+  locations but never removes any or changes work modes. They filter the feed (see Recommendation pipeline, step 3).
 - Planned, not built: resume PDFs stored in Firebase Storage (per-UID path, backend-only access, pointer in Postgres;
   needs the Blaze plan).
