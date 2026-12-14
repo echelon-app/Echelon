@@ -1,10 +1,11 @@
-"""Profile workflows: parse a resume for review, and save a profile.
+"""Profile workflows: parse a resume for review, save a profile, and read it back.
 
 Orchestrates gemini_service (parsing), profile_normalizer (standard spelling) and
 postgres_service (storage) so routes stay thin.
 """
 
-from app.models.student import ParsedResume, StudentProfile
+from app.models.recommendation import CareerPreferences
+from app.models.student import ParsedResume, ProfileResponse, StudentProfile
 from app.services import gemini_service, postgres_service, profile_normalizer
 
 MAX_RESUME_BYTES = 10 * 1024 * 1024
@@ -24,8 +25,44 @@ def parse_resume_for_review(
     return profile_normalizer.normalize_profile(parsed)
 
 
-def save_profile(uid: str, profile: StudentProfile) -> StudentProfile:
-    """Standardize and store the student's profile; returns what was stored."""
+def _response(profile: StudentProfile, prefs: CareerPreferences) -> ProfileResponse:
+    return ProfileResponse(
+        **profile.model_dump(),
+        work_mode_preferences=prefs.work_modes,
+        location_preferences=prefs.preferred_locations,
+    )
+
+
+def get_profile(uid: str) -> ProfileResponse | None:
+    """The student's profile with their feed preferences, or ``None`` if they have no profile."""
+    profile = postgres_service.get_student_profile(uid)
+    if profile is None:
+        return None
+    prefs = postgres_service.get_career_preferences(uid) or CareerPreferences()
+    return _response(profile, prefs)
+
+
+def save_profile(
+    uid: str,
+    profile: StudentProfile,
+    work_modes: list[str] | None = None,
+    locations: list[str] | None = None,
+) -> ProfileResponse:
+    """Standardize and store the profile, and the work modes and locations when given.
+
+    ``None`` keeps the stored preference; other preferences (career tracks, agent-learned
+    fields) are kept as they are. Returns what was stored.
+    """
     normalized = profile_normalizer.normalize_profile(profile)
     postgres_service.save_student_profile(uid, normalized)
-    return normalized
+
+    prefs = postgres_service.get_career_preferences(uid) or CareerPreferences()
+    updates: dict[str, list[str]] = {}
+    if work_modes is not None:
+        updates["work_modes"] = list(dict.fromkeys(work_modes))
+    if locations is not None:
+        updates["preferred_locations"] = profile_normalizer.normalize_locations(locations)
+    if updates:
+        prefs = prefs.model_copy(update=updates)
+        postgres_service.save_career_preferences(uid, prefs)
+    return _response(normalized, prefs)

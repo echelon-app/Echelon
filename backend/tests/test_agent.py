@@ -76,6 +76,28 @@ class TestAgentService:
         assert resp.preferences_updated is True
         mock_save_prefs.assert_called_once_with("user-123", new_prefs)
 
+    def test_agent_cannot_change_work_modes_or_remove_locations(self):
+        prefs = CareerPreferences(work_modes=["Remote"], preferred_locations=["Arlington, VA"])
+        learned = CareerPreferences(
+            career_tracks=[CareerTrackAffinity(track="research", weight=0.7)],
+            work_modes=["In-Person"],
+            preferred_locations=["Richmond, VA", "arlington, va"],
+        )
+        mock_agent_update = AgentUpdate(assistant_reply="Noted.", updated_preferences=learned)
+
+        with (
+            patch("app.services.postgres_service.get_student_profile", return_value=_make_sample_profile()),
+            patch("app.services.postgres_service.get_career_preferences", return_value=prefs),
+            patch("app.services.gemini_service.chat_agent", return_value=mock_agent_update),
+            patch("app.services.postgres_service.save_career_preferences") as mock_save_prefs,
+        ):
+            handle_chat("user-123", "I'd also like Richmond.")
+
+        saved = mock_save_prefs.call_args[0][1]
+        assert saved.work_modes == ["Remote"]
+        assert saved.preferred_locations == ["Arlington, VA", "Richmond, VA"]
+        assert saved.career_tracks == learned.career_tracks
+
     def test_handle_chat_missing_profile_raises_service_error(self):
         with patch("app.services.postgres_service.get_student_profile", return_value=None):
             with pytest.raises(AgentServiceError) as exc:

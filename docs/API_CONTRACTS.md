@@ -29,17 +29,25 @@ Response:
 
 Requires: `Authorization: Bearer <Firebase ID Token>`
 
-Response: Returns the authenticated user's `StudentProfile` if it exists. Returns `404 Not Found` otherwise.
+Response: the authenticated user's `ProfileResponse` (a `StudentProfile` plus the work modes and locations the
+student set) if a profile exists. Returns `404 Not Found` otherwise.
 ```json
 {
   "major": "Computer Science",
-  "class_year": "Sophomore",
+  "class_year": "2028",
+  "bio": null,
   "skills": ["Python", "Java"],
   "interests": ["AI", "Cybersecurity"],
-  "coursework": ["Data Structures"],
-  "experience": []
+  "coursework": ["CS 3114"],
+  "experience": [],
+  "university": "Virginia Tech",
+  "minor": "Mathematics",
+  "school": "vt",
+  "work_mode_preferences": ["Hybrid", "Remote"],
+  "location_preferences": ["Arlington, VA", "Remote"]
 }
 ```
+`work_mode_preferences` and `location_preferences` are `[]` when the student hasn't set any.
 
 ## POST /api/profile/parse
 
@@ -57,7 +65,7 @@ Parses the resume for the student to **review**. Nothing is saved: the app saves
 profile with `POST /api/profile`. Only items explicitly written on the resume are extracted, and
 skills and course codes are standardized (e.g. "python3" → "Python", "cs3114" → "CS 3114").
 
-Returns `ParsedResume` (a `StudentProfile` plus `university`, `minor`, `graduation_year`):
+Returns `ParsedResume` (the `StudentProfile` fields except `school`, plus `graduation_year`):
 
 ```json
 {
@@ -95,13 +103,22 @@ Accepts JSON (`ProfileCreateRequest`):
   "interests": ["AI"],
   "coursework": ["Data Structures"],
   "experience": [],
-  "bio": "Optional free-text bio."
+  "bio": "Optional free-text bio.",
+  "university": "Virginia Tech",
+  "minor": "Mathematics",
+  "school": "vt",
+  "work_mode_preferences": ["Hybrid", "Remote"],
+  "location_preferences": ["Arlington, VA", "Remote"]
 }
 ```
 `major` and `graduation_year` are required; the rest are optional. `graduation_year` is stored as the
-string `class_year` (e.g. `"2028"`).
+string `class_year` (e.g. `"2028"`). Empty `university`/`minor` strings are stored as `null`.
+`school` may only be `"vt"` (the default). `work_mode_preferences` items must be `"In-Person"`, `"Hybrid"` or
+`"Remote"` (otherwise `422`). Locations are trimmed and de-duplicated (any case), at most 20.
+Leaving out `work_mode_preferences` or `location_preferences` keeps the stored value; a list, even `[]`,
+replaces it. Other fields the app sends (`name`, `degree`, `gpa`, `compensation_preference`) are ignored.
 
-Response: the saved `StudentProfile`.
+Response: the saved `ProfileResponse` (same shape as `GET /api/profile/me`).
 
 ## GET /api/vocab/{kind}
 
@@ -312,7 +329,10 @@ returned by API endpoints. They are defined in `backend/app/models/`.
   "skills":     ["Python", "Java"],
   "interests":  ["AI", "Cybersecurity"],
   "coursework": ["Data Structures"],
-  "experience": ["SWE Intern @ Acme"]
+  "experience": ["SWE Intern @ Acme"],
+  "university": "Virginia Tech",
+  "minor": null,
+  "school": "vt"
 }
 ```
 
@@ -325,6 +345,9 @@ returned by API endpoints. They are defined in `backend/app/models/`.
 | `interests`  | list[string]   | No       | Defaults to `[]` |
 | `coursework` | list[string]   | No       | Defaults to `[]` |
 | `experience` | list[string]   | No       | Defaults to `[]` |
+| `university` | string or null | No       | As the student entered it |
+| `minor`      | string or null | No       |                  |
+| `school`     | string         | No       | Echelon's school code; `"vt"` (default) for the beta |
 
 ---
 

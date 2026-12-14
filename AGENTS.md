@@ -151,6 +151,7 @@ Tables: `student_profiles`, `career_preferences`, `opportunities`, `swipes`, `sa
 Opportunity upserts keep `first_seen_at` and `created_at`; swipes and saves reference `opportunities(id)`.
 `opportunities` and `student_profiles` also hold `embedding` (`REAL[]`, unit length), `embedding_model`,
 `embedding_hash` (sha256 of the embedded text) and `embedded_at` (migration `0002_embeddings.sql`).
+`student_profiles` also has `university`, `minor`, `school`; `career_preferences` has `work_modes` (`0003`).
 On startup (`main.py` lifespan) `run_migrations()` waits up to 30s for the database, then applies pending files
 under an advisory lock. Without `DATABASE_URL` the app still starts, and persistence calls raise `PostgresServiceError`.
 `GET /test/postgres` reports whether the API can reach the database.
@@ -233,5 +234,9 @@ Product direction and the TestFlight beta scope are in [docs/SCOPE.md](docs/SCOP
   resume re-import saves explicitly after parsing.
 - The opportunity-detail AI chat should be hidden behind a flag for the beta (not built yet; it's still visible);
   AI coaching comes after the beta.
+- `POST /api/profile` stores `university`, `minor` and `school` (`'vt'`) on `student_profiles`, and the student's
+  work modes and locations on `career_preferences` (`work_modes`, `preferred_locations`, migration
+  `0003_profile_preferences.sql`); `GET /api/profile/me` returns them as `ProfileResponse`. The agent chat can add
+  locations but never removes any or changes work modes. They are not yet used as feed filters (§4.3, next).
 - Planned, not built: resume PDFs stored in Firebase Storage (per-UID path, backend-only access, pointer in Postgres;
-  needs the Blaze plan); backend storage for locations, work mode, minor, university and a school field.
+  needs the Blaze plan).

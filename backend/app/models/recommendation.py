@@ -22,6 +22,8 @@ class CareerPreferences(BaseModel):
     # Explicit preferences
     preferred_role_types: list[str] = Field(default_factory=list)
     preferred_locations: list[str] = Field(default_factory=list)
+    # Set only by the student (POST /api/profile): any of "In-Person", "Hybrid", "Remote".
+    work_modes: list[str] = Field(default_factory=list)
     remote_preference: str | None = None
     industries_of_interest: list[str] = Field(default_factory=list)
     technologies_to_use: list[str] = Field(default_factory=list)

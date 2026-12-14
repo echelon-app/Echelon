@@ -5,7 +5,7 @@ import logging
 from pydantic import BaseModel
 
 from app.models.recommendation import CareerPreferences
-from app.services import postgres_service, gemini_service
+from app.services import gemini_service, postgres_service, profile_normalizer
 
 logger = logging.getLogger(__name__)
 
@@ -44,10 +44,18 @@ def handle_chat(uid: str, user_message: str) -> AgentChatResponse:
 
     updated = False
     if update_response.updated_preferences:
-        # Save to Postgres
-        postgres_service.save_career_preferences(
-            uid, update_response.updated_preferences
+        # Work modes and locations are the student's own settings (POST /api/profile): the
+        # agent can add locations it learned but can't remove any or change work modes.
+        learned = update_response.updated_preferences
+        new_prefs = learned.model_copy(
+            update={
+                "work_modes": preferences.work_modes,
+                "preferred_locations": profile_normalizer.normalize_locations(
+                    preferences.preferred_locations + learned.preferred_locations
+                ),
+            }
         )
+        postgres_service.save_career_preferences(uid, new_prefs)
         updated = True
 
     return AgentChatResponse(

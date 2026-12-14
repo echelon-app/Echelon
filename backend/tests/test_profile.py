@@ -55,25 +55,40 @@ def test_parse_profile_success():
                 mock_save.assert_not_called()
 
 def test_get_my_profile_success():
-    """Test retrieving existing profile for authenticated user."""
-    mock_user = {"uid": "user123"}
-    mock_profile = {
-        "major": "Computer Science",
-        "class_year": "Junior",
-        "skills": ["Python"],
-        "interests": [],
-        "coursework": [],
-        "experience": []
-    }
-    
-    with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.get_student_profile", return_value=mock_profile):
-            response = client.get(
-                "/api/profile/me",
-                headers={"Authorization": "Bearer fake_token"}
-            )
-            assert response.status_code == 200
-            assert response.json()["major"] == "Computer Science"
+    """GET /me returns the stored profile with the student's work modes and locations."""
+    from app.models.recommendation import CareerPreferences
+    from app.models.student import StudentProfile
+
+    profile = StudentProfile(
+        major="Computer Science", class_year="2027", skills=["Python"], minor="Mathematics"
+    )
+    prefs = CareerPreferences(work_modes=["Remote"], preferred_locations=["Arlington, VA"])
+
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.postgres_service.get_student_profile", return_value=profile), \
+                patch("app.services.postgres_service.get_career_preferences", return_value=prefs):
+            response = client.get("/api/profile/me", headers={"Authorization": "Bearer fake_token"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["major"] == "Computer Science"
+    assert data["minor"] == "Mathematics"
+    assert data["school"] == "vt"
+    assert data["work_mode_preferences"] == ["Remote"]
+    assert data["location_preferences"] == ["Arlington, VA"]
+
+
+def test_get_my_profile_without_preferences_returns_empty_lists():
+    from app.models.student import StudentProfile
+
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.postgres_service.get_student_profile",
+                   return_value=StudentProfile(major="Biology")), \
+                patch("app.services.postgres_service.get_career_preferences", return_value=None):
+            response = client.get("/api/profile/me", headers={"Authorization": "Bearer fake_token"})
+    assert response.status_code == 200
+    assert response.json()["work_mode_preferences"] == []
+    assert response.json()["location_preferences"] == []
+
 
 def test_get_my_profile_not_found():
     """Test retrieving profile when it does not exist."""
@@ -81,7 +96,7 @@ def test_get_my_profile_not_found():
     
 
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.get_student_profile", return_value=None):
+        with patch("app.services.postgres_service.get_student_profile", return_value=None):
             response = client.get(
                 "/api/profile/me",
                 headers={"Authorization": "Bearer fake_token"}
@@ -95,7 +110,7 @@ def test_get_my_profile_postgres_error():
 
     mock_user = {"uid": "user123"}
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.api.profile.get_student_profile", side_effect=PostgresServiceError("DB down")):
+        with patch("app.services.postgres_service.get_student_profile", side_effect=PostgresServiceError("DB down")):
             response = client.get(
                 "/api/profile/me",
                 headers={"Authorization": "Bearer fake_token"}
@@ -202,13 +217,16 @@ def test_create_profile_success():
     }
 
     with patch("app.api.deps.FirebaseService.verify_token", return_value=mock_user):
-        with patch("app.services.postgres_service.save_student_profile") as mock_save:
+        with patch("app.services.postgres_service.save_student_profile") as mock_save, \
+                patch("app.services.postgres_service.get_career_preferences", return_value=None), \
+                patch("app.services.postgres_service.save_career_preferences") as mock_save_prefs:
             response = client.post(
                 "/api/profile",
                 headers={"Authorization": "Bearer fake_token"},
                 json=payload,
             )
             assert response.status_code == 200
+            mock_save_prefs.assert_not_called()  # no preferences sent: stored ones are kept
             data = response.json()
             assert data["major"] == "Computer Science"
             assert data["class_year"] == "2027"
@@ -221,6 +239,91 @@ def test_create_profile_success():
             assert saved_profile.major == "Computer Science"
             assert saved_profile.class_year == "2027"
             assert saved_profile.skills == ["Python", "Docker"]
+
+
+def test_create_profile_stores_education_and_preferences():
+    """The app's full payload: education fields go on the profile, work modes and locations on
+    career preferences (keeping what the agent learned), and both come back in the response."""
+    from app.models.opportunity import CareerTrackAffinity
+    from app.models.recommendation import CareerPreferences
+
+    existing = CareerPreferences(
+        career_tracks=[CareerTrackAffinity(track="research", weight=0.8)],
+        work_modes=["In-Person"],
+        preferred_locations=["Blacksburg, VA"],
+    )
+    payload = {
+        "name": "Ignored", "degree": "BS", "gpa": 3.5, "compensation_preference": "$20/hr+",
+        "major": "Biology",
+        "graduation_year": 2028,
+        "university": "  Virginia Tech ",
+        "minor": "",
+        "work_mode_preferences": ["Remote", "Hybrid", "Remote"],
+        "location_preferences": [" Arlington, VA", "arlington, va", "", "Remote"],
+    }
+
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.postgres_service.save_student_profile") as mock_save, \
+                patch("app.services.postgres_service.get_career_preferences", return_value=existing), \
+                patch("app.services.postgres_service.save_career_preferences") as mock_save_prefs:
+            response = client.post(
+                "/api/profile", headers={"Authorization": "Bearer fake_token"}, json=payload
+            )
+
+    assert response.status_code == 200
+    saved_profile = mock_save.call_args[0][1]
+    assert saved_profile.university == "Virginia Tech"
+    assert saved_profile.minor is None
+    assert saved_profile.school == "vt"
+
+    saved_uid, saved_prefs = mock_save_prefs.call_args[0]
+    assert saved_uid == "user123"
+    assert saved_prefs.work_modes == ["Remote", "Hybrid"]
+    assert saved_prefs.preferred_locations == ["Arlington, VA", "Remote"]
+    assert saved_prefs.career_tracks == existing.career_tracks
+
+    data = response.json()
+    assert data["university"] == "Virginia Tech"
+    assert data["school"] == "vt"
+    assert data["work_mode_preferences"] == ["Remote", "Hybrid"]
+    assert data["location_preferences"] == ["Arlington, VA", "Remote"]
+    assert "gpa" not in data
+
+
+def test_create_profile_empty_lists_clear_preferences():
+    from app.models.recommendation import CareerPreferences
+
+    existing = CareerPreferences(work_modes=["Remote"], preferred_locations=["Remote"])
+    payload = {
+        "major": "Biology", "graduation_year": 2028,
+        "work_mode_preferences": [], "location_preferences": [],
+    }
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.postgres_service.save_student_profile"), \
+                patch("app.services.postgres_service.get_career_preferences", return_value=existing), \
+                patch("app.services.postgres_service.save_career_preferences") as mock_save_prefs:
+            response = client.post(
+                "/api/profile", headers={"Authorization": "Bearer fake_token"}, json=payload
+            )
+    assert response.status_code == 200
+    saved_prefs = mock_save_prefs.call_args[0][1]
+    assert saved_prefs.work_modes == []
+    assert saved_prefs.preferred_locations == []
+
+
+@pytest.mark.parametrize("field,value", [
+    ("work_mode_preferences", ["Onsite"]),
+    ("school", "mit"),
+])
+def test_create_profile_rejects_unknown_values(field, value):
+    payload = {"major": "Biology", "graduation_year": 2028, field: value}
+    with patch("app.api.deps.FirebaseService.verify_token", return_value={"uid": "user123"}):
+        with patch("app.services.postgres_service.save_student_profile") as mock_save:
+            response = client.post(
+                "/api/profile", headers={"Authorization": "Bearer fake_token"}, json=payload
+            )
+    assert response.status_code == 422
+    mock_save.assert_not_called()
 
 
 def test_create_profile_postgres_error():
