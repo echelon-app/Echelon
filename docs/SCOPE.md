@@ -81,6 +81,9 @@ Each item lists what "done" means.
 ### 4.4 Content
 - **New sources:** more VT department and college pages (research, scholarships, campus programs) and at least one
   public feed beyond SimplifyJobs that covers non-tech roles.
+  Employer job boards (Greenhouse, Lever, Ashby; 21 employers in `backend/app/data/job_boards.json`) were added in 1.32:
+  early-career US roles including finance, legal, sales, marketing and operations, though the employers are mostly
+  tech and finance companies. Most healthcare, government and consumer employers use Workday or Taleo instead.
 - **Tags:** every opportunity has a type, a level and a location (or remote), so the feed filters work.
   Type and level are set by classification at ingestion (1.31).
 - **All-majors filter:** replace the tech-only filter with one that keeps quality rules but allows every field.
