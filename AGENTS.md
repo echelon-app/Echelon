@@ -100,7 +100,8 @@ No linter or formatter is configured. The iOS app opens in Xcode via `ios/Echelo
 
 - `api/`: thin routers registered in `main.py`. User-facing routes depend on `api/deps.py:get_current_user`,
   which verifies the Firebase token; the user's ID is `current_user["uid"]` (Firebase UID = student ID everywhere).
-  `/health`, `/test/gemini`, `/test/postgres` and `/test/databricks` are unauthenticated.
+  `/health`, `/test/postgres` and `/test/databricks` are unauthenticated. The API does not serve `/test/gemini`;
+  the Gemini check is the separate local-only `backend/local_gemini.py` app (see README, "Check Gemini locally").
 - `services/`: module-level functions, not classes (except `FirebaseService`). Callers do
   `from app.services import postgres_service` and call `postgres_service.get_student_profile(uid)`.
   - Provider services `gemini_service.py`, `postgres_service.py`, `firebase.py` (and legacy `databricks_service.py`) must not import or instantiate each other.

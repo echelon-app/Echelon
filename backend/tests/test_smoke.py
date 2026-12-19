@@ -33,7 +33,7 @@ class TestOpenAPISchemaAndDocs:
         paths = schema.get("paths", {})
         expected_endpoints = [
             "/health",
-            "/test/gemini",
+            "/test/postgres",
             "/test/databricks",
             "/api/auth/me",
             "/api/profile/me",
@@ -44,6 +44,13 @@ class TestOpenAPISchemaAndDocs:
         ]
         for endpoint in expected_endpoints:
             assert endpoint in paths, f"Missing registered endpoint: {endpoint}"
+        assert "/test/gemini" not in paths
+
+    def test_gemini_diagnostic_is_unavailable(self, mocker):
+        provider = mocker.patch("app.services.gemini_service.genai.Client")
+        response = client.get("/test/gemini")
+        assert response.status_code == 404
+        provider.assert_not_called()
 
     def test_docs_and_redoc_endpoints(self):
         docs_resp = client.get("/docs")
