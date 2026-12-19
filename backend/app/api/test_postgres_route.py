@@ -1,4 +1,4 @@
-"""Smoke-test route for Postgres connectivity (unauthenticated, like /test/gemini)."""
+"""Smoke-test route for Postgres connectivity (unauthenticated, like /health)."""
 
 from fastapi import APIRouter
 from pydantic import BaseModel

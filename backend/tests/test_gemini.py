@@ -5,9 +5,25 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from local_gemini import app
 
-client = TestClient(app)
+LOCAL_HEADERS = {"X-Local-Diagnostic": "1"}
+client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000), headers=LOCAL_HEADERS)
+
+
+@pytest.mark.parametrize(
+    "peer,host,headers",
+    [
+        ("192.0.2.1", "127.0.0.1", LOCAL_HEADERS),
+        ("127.0.0.1", "example.org", LOCAL_HEADERS),
+        ("127.0.0.1", "127.0.0.1", {}),
+    ],
+)
+def test_local_diagnostic_rejects_untrusted_requests(mocker, peer, host, headers):
+    ping = mocker.patch("local_gemini.ping_gemini", return_value="pong")
+    untrusted = TestClient(app, base_url=f"http://{host}", client=(peer, 50000))
+    assert untrusted.get("/test/gemini", headers=headers).status_code == 403
+    ping.assert_not_called()
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -69,8 +85,9 @@ def test_gemini_passes_correct_model_and_prompt(mocker):
 # ---------------------------------------------------------------------------
 
 
-def test_gemini_returns_error_when_key_missing(mocker):
+def test_gemini_returns_error_when_key_missing(mocker, monkeypatch):
     """Missing GOOGLE_API_KEY must return status=error, not raise a 500."""
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     mocker.patch(
         "app.services.gemini_service.settings.google_api_key",
         new=None,

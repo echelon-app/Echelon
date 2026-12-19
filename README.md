@@ -51,6 +51,17 @@ docker compose up --build   # from the repo root; `docker compose ps` shows the 
 
 Check `http://localhost:8000/health` returns `{"status": "ok"}`. Run the tests with `uv run pytest` (no `.env` needed).
 
+### Check Gemini locally
+
+The API does not serve `/test/gemini`. To check Gemini locally, run the separate
+diagnostic from `backend/` and send the request from a second terminal. Each
+successful check uses Gemini quota. Stop the diagnostic with Ctrl+C afterward.
+
+```bash
+uv run uvicorn local_gemini:app --host 127.0.0.1 --port 8001 --no-proxy-headers
+curl -H "X-Local-Diagnostic: 1" http://127.0.0.1:8001/test/gemini
+```
+
 ## Run the iOS app
 
 Needs a Mac with Xcode.
